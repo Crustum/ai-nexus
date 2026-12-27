@@ -50,6 +50,18 @@ export function getConversation(id, signal) {
     return api.get(`/conversations/${encodeURIComponent(id)}`, { signal }).then((response) => response.data);
 }
 
+export async function getAttachmentFile(attachment, signal) {
+    const response = await fetch(attachment.url, { signal });
+
+    if (!response.ok) {
+        throw new Error(`Could not load the attachment "${attachment.name}" to retry (${response.status}).`);
+    }
+
+    const blob = await response.blob();
+
+    return new File([blob], attachment.name, { type: blob.type });
+}
+
 export function deleteConversation(id) {
     return api.delete(`/conversations/${encodeURIComponent(id)}`).then(() => undefined);
 }

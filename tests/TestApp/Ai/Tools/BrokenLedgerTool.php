@@ -11,6 +11,9 @@ use Stringable;
 
 /**
  * Sample tool whose handler throws.
+ *
+ * Before crustum/cakephp-ai 2.2 the throw aborts the invocation; since 2.2 it
+ * returns a failed result to the model instead.
  */
 class BrokenLedgerTool implements Tool
 {

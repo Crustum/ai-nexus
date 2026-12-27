@@ -9,6 +9,10 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    onRetry: {
+        type: Function,
+        default: null,
+    },
 });
 
 function copyText() {
@@ -39,6 +43,16 @@ function copyText() {
                     class="float-end"
                     :value="copyText()"
                 />
+                <button
+                    v-if="props.onRetry"
+                    type="button"
+                    class="retry-button float-end"
+                    title="Retry"
+                    aria-label="Retry"
+                    @click.prevent="props.onRetry()"
+                >
+                    <Icon name="retry" />
+                </button>
                 <p
                     v-if="props.entry.exceptionClass"
                     class="font-monospace small text-danger text-break mb-1"
@@ -77,3 +91,36 @@ function copyText() {
         </div>
     </div>
 </template>
+
+<style scoped>
+.retry-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: none;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--bs-secondary-color);
+}
+
+.retry-button svg.icon {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
+.retry-button:hover {
+    background: transparent;
+    color: var(--bs-body-color);
+}
+
+.retry-button:focus {
+    outline: none;
+}
+
+.retry-button:focus-visible {
+    outline: none;
+    color: var(--bs-body-color);
+}
+</style>

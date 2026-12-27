@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { toQuery } from '../services/api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { getAttachmentFile, toQuery } from '../services/api';
 
 describe('toQuery', () => {
     it('omits empty filters', () => {
@@ -22,5 +22,33 @@ describe('toQuery', () => {
         expect(query).toContain('agents%5B%5D=a');
         expect(query).toContain('agents%5B%5D=b');
         expect(query).toContain('tools%5B%5D=t');
+    });
+});
+
+describe('getAttachmentFile', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('loads the attachment back into a file', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({
+            ok: true,
+            status: 200,
+            blob: async () => new Blob(['bytes'], { type: 'image/png' }),
+        })));
+
+        const file = await getAttachmentFile({ name: 'sky.png', url: '/attachments/sky.png' });
+
+        expect(file).toBeInstanceOf(File);
+        expect(file.name).toBe('sky.png');
+        expect(file.type).toBe('image/png');
+    });
+
+    it('throws with the status when the load fails', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500 })));
+
+        await expect(getAttachmentFile({ name: 'sky.png', url: '/attachments/sky.png' })).rejects.toThrow(
+            'Could not load the attachment "sky.png" to retry (500).',
+        );
     });
 });
