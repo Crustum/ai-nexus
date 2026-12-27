@@ -72,8 +72,8 @@ it('reports the agent, tokens and tool count per row', function (): void {
         ->and($row['agent_slug'])->toBe('test-app.ai.agents.support-agent')
         ->and($row['agent_available'])->toBeTrue()
         ->and($row['tool_calls'])->toBe(1)
-        ->and($row['prompt_tokens'])->toBe(200)
-        ->and($row['completion_tokens'])->toBe(50)
+        ->and($row['input_tokens'])->toBe(200)
+        ->and($row['output_tokens'])->toBe(50)
         ->and($row['total_tokens'])->toBe(250)
         ->and($row['status'])->toBe('success');
 });
@@ -114,8 +114,9 @@ it('still calls a recovered tool failure a success', function (): void {
         $message = $messages->newEntity(array_merge([
             'conversation_id' => 'c0000000-0000-0000-0000-000000000001',
             'attachments' => [],
-            'tool_calls' => [],
-            'tool_results' => [],
+            'steps' => [],
+            'parts' => [],
+            'status' => 'completed',
             'usage' => [],
             'meta' => [],
             'metadata' => [],
@@ -352,8 +353,8 @@ it('totals the tokens across the thread', function (): void {
     sendMessage('test-app.ai.agents.support-agent', 'Second', $id);
 
     expect(showConversation($id)['totals'])->toBe([
-        'prompt_tokens' => 142,
-        'completion_tokens' => 29,
+        'input_tokens' => 142,
+        'output_tokens' => 29,
         'total_tokens' => 171,
     ]);
 });
@@ -568,14 +569,7 @@ it('still lists a conversation whose agent is gone', function (): void {
 });
 
 it('replays the full thread for an agent that is gone', function (): void {
-    fakeChatAgent(SupportAgent::class, function (): string {
-        // Keep the assistant row in a later millisecond than the user row: ids
-        // are time-sortable uuid7 and datetimes persist with second precision,
-        // so same-ms rows would order randomly on a fast database.
-        usleep(5000);
-
-        return 'Answer.';
-    });
+    fakeChatAgent(SupportAgent::class, ['Answer.']);
 
     $id = chatConversationId(sendMessage('test-app.ai.agents.support-agent', 'Question'));
 

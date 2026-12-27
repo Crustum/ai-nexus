@@ -5,7 +5,6 @@ namespace Crustum\AiNexus\Discovery;
 
 use Crustum\Ai\Contracts\Agent;
 use Crustum\Ai\Contracts\HasStructuredOutput;
-use Crustum\Ai\Contracts\HasTools;
 use Crustum\Ai\Contracts\Tool;
 use Crustum\Ai\Providers\Tools\ProviderTool;
 use Crustum\Ai\Tools\AgentTool;
@@ -26,6 +25,15 @@ use Throwable;
 class ToolDetail
 {
     /**
+     * Wire detail with its agent tool resolver.
+     *
+     * @param \Crustum\AiNexus\Discovery\AgentTools $tools Agent tool resolver.
+     */
+    public function __construct(protected AgentTools $tools = new AgentTools())
+    {
+    }
+
+    /**
      * Detail rows for every tool the agent exposes.
      *
      * @param object $agent Agent under inspection.
@@ -34,13 +42,9 @@ class ToolDetail
      */
     public function all(object $agent, ?string $provider = null): array
     {
-        if (!$agent instanceof HasTools) {
-            return [];
-        }
-
         $tools = [];
 
-        foreach ($agent->tools() as $tool) {
+        foreach ($this->tools->for($agent) as $tool) {
             $tools[] = $this->detail($tool, $provider);
         }
 
@@ -76,6 +80,8 @@ class ToolDetail
     protected function detail(mixed $tool, ?string $provider): array
     {
         return match (true) {
+            $tool instanceof AgentTool => $this->agentTool($tool->agent()),
+            $tool instanceof McpTool, $tool instanceof McpServerTool => $this->userTool($tool, 'mcp'),
             $tool instanceof Agent => $this->agentTool($tool),
             $tool instanceof Tool => $this->userTool($tool, 'tool'),
             McpTool::supports($tool) => $this->userTool(new McpTool($tool), 'mcp'),

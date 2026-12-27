@@ -7,6 +7,7 @@ use Crustum\Ai\Attributes\Strict;
 use Crustum\Ai\Attributes\Timeout as TimeoutAttribute;
 use Crustum\Ai\Contracts\Agent;
 use Crustum\Ai\Contracts\HasProviderOptions;
+use Crustum\Ai\Enums\Lab;
 use Crustum\Ai\Gateway\TextGenerationOptions;
 use Crustum\Ai\Support\ToolChoice;
 use ReflectionClass;
@@ -57,7 +58,7 @@ class GenerationOptions
             return [];
         }
 
-        return $agent->providerOptions($provider);
+        return $agent->providerOptions(Lab::tryFrom($provider) ?? $provider);
     }
 
     /**

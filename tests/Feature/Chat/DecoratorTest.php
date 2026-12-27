@@ -5,6 +5,7 @@ use Crustum\Ai\Attributes\Strict;
 use Crustum\Ai\Contracts\Conversational;
 use Crustum\Ai\Contracts\HasMiddleware;
 use Crustum\Ai\Contracts\HasProviderOptions;
+use Crustum\Ai\Contracts\HasSkills;
 use Crustum\Ai\Contracts\HasStructuredOutput;
 use Crustum\Ai\Contracts\HasTools;
 use Crustum\Ai\Gateway\TextGenerationOptions;
@@ -109,7 +110,8 @@ it('returns empty capabilities for an agent that has none', function (): void {
     $wrapper = AiNexusConversationalAgent::for(new WeatherAgent());
 
     expect($wrapper->middleware())->toBe([])
-        ->and($wrapper->providerOptions('openai'))->toBe([]);
+        ->and($wrapper->providerOptions('openai'))->toBe([])
+        ->and([...$wrapper->skills()])->toBe([]);
 });
 
 it('supplies AiNexus history instead of the agent own messages', function (): void {
@@ -127,7 +129,8 @@ it('carries the contracts the SDK branches on', function (): void {
     expect($wrapper)->toBeInstanceOf(Conversational::class)
         ->toBeInstanceOf(HasTools::class)
         ->toBeInstanceOf(HasMiddleware::class)
-        ->toBeInstanceOf(HasProviderOptions::class);
+        ->toBeInstanceOf(HasProviderOptions::class)
+        ->toBeInstanceOf(HasSkills::class);
 });
 
 it('never claims structured output', function (): void {

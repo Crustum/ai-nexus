@@ -61,10 +61,21 @@ it('defaults to the running SAPI', function (): void {
     expect((new StreamEmitter())->shouldFlush())->toBe(PHP_SAPI !== 'cli');
 });
 
-it('tells the dashboard the same thing it tells the emitter', function (): void {
-    expect(AiNexus::streams())->toBe(AiNexus::flushesUnder(PHP_SAPI))
+it('exposes the runtime streaming capability to the dashboard', function (): void {
+    expect(AiNexus::streams())->toBe(AiNexus::streamsUnder(PHP_SAPI))
         ->and(AiNexus::scriptVariables()['streaming'])->toBe(AiNexus::streams());
 });
+
+it('recognizes Stimulus streaming without flushing its adapter buffer', function (): void {
+    expect(AiNexus::streamsUnder('cli', 'Crustum\\Stimulus\\Bridge\\Swoole\\SwooleClient'))->toBeTrue()
+        ->and(AiNexus::streamsUnder('cli', 'Crustum\\Stimulus\\Bridge\\FrankenPhp\\FrankenPhpClient'))->toBeTrue()
+        ->and(AiNexus::streamsUnder('cli', 'Crustum\\Stimulus\\Bridge\\RoadRunner\\RoadRunnerClient'))->toBeTrue()
+        ->and((new StreamEmitter(sapi: 'cli'))->shouldFlush())->toBeFalse();
+});
+
+it('does not claim streaming for buffered or unknown CLI adapters', function (?string $client): void {
+    expect(AiNexus::streamsUnder('cli', $client))->toBeFalse();
+})->with([null, 'UnknownClient']);
 
 it('reports no streaming under the test runner', function (): void {
     expect(AiNexus::streams())->toBeFalse();
@@ -124,7 +135,7 @@ it('tracks tool calls and drops results without a call', function (): void {
     $emitter->event($result);
 
     expect(array_column(emitterParts($emitter), 'type'))
-        ->toBe(['tool-input-available', 'tool-output-available']);
+        ->toBe(['start', 'tool-input-available', 'tool-output-available']);
 });
 
 it('preserves a failed tool result instead of reporting success', function (): void {
@@ -135,19 +146,19 @@ it('preserves a failed tool result instead of reporting success', function (): v
 
     $parts = emitterParts($emitter);
 
-    expect($parts[1]['type'])->toBe('tool-output-error')
-        ->and($parts[1]['errorText'])->toBe('Timed out.');
+    expect($parts[2]['type'])->toBe('tool-output-error')
+        ->and($parts[2]['errorText'])->toBe('Timed out.');
 });
 
-it('carries provider tool events through the SDK mapping', function (): void {
+it('carries provider tool events on a dashboard part', function (): void {
     $emitter = new StreamEmitter(echo: false);
 
     $emitter->event(new ProviderToolEvent('evt_1', 'item_1', 'web_search_call', [], 'completed', time(), 'openai'));
 
-    $part = emitterParts($emitter)[0];
+    $part = emitterParts($emitter)[1];
 
-    expect($part['type'])->toBe('custom')
-        ->and($part['providerMetadata']['openai']['itemId'])->toBe('item_1');
+    expect($part['type'])->toBe('data-provider-tool')
+        ->and($part['data']['item_id'])->toBe('item_1');
 });
 
 it('holds the finish part until the stream closes', function (): void {
@@ -182,15 +193,15 @@ it('accumulates usage across steps into one finish part', function (): void {
         ->and($finish['messageMetadata']['usage']['outputTokens'])->toBe(8);
 });
 
-it('closes the stream without a finish part when the run never started', function (): void {
+it('closes the stream with a start part when the run never started', function (): void {
     $emitter = new StreamEmitter(echo: false);
 
     $emitter->finish();
 
     $parts = emitterParts($emitter);
 
-    expect($parts)->toHaveCount(1)
-        ->and($parts[0]['type'])->toBe('data-ai-nexus-end');
+    expect($parts)->toHaveCount(2)
+        ->and(array_column($parts, 'type'))->toBe(['start', 'data-ai-nexus-end']);
 });
 
 it('emits a whole answer as one text block', function (): void {
@@ -219,7 +230,8 @@ it('reports a failed run inline with the provider detail', function (): void {
 
     $emitter->error(new RuntimeException('Boom'), 'msg-err');
 
-    $part = emitterParts($emitter)[0];
+    $parts = emitterParts($emitter);
+    $part = $parts[count($parts) - 1];
 
     expect($part['type'])->toBe('error')
         ->and($part['errorText'])->toBe('Boom')
@@ -259,5 +271,7 @@ it('accumulates reasoning deltas outside the text', function (): void {
 
     $emitter->event(new ReasoningDelta('evt-r', 'reasoning-1', 'Thinking.', time()));
 
-    expect(emitterParts($emitter)[0]['type'])->toBe('reasoning-delta');
+    $parts = emitterParts($emitter);
+
+    expect($parts[count($parts) - 1]['type'])->toBe('reasoning-delta');
 });

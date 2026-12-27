@@ -53,8 +53,10 @@ class AiNexusMessagesTable extends Table
 
         $schema = $this->getSchema();
         $schema->setColumnType('attachments', 'json');
-        $schema->setColumnType('tool_calls', 'json');
-        $schema->setColumnType('tool_results', 'json');
+        $schema->setColumnType('steps', 'json');
+        $schema->setColumnType('step_observations', 'json');
+        $schema->setColumnType('parts', 'json');
+        $schema->setColumnType('approval', 'json');
         $schema->setColumnType('usage', 'json');
         $schema->setColumnType('meta', 'json');
         $schema->setColumnType('metadata', 'json');

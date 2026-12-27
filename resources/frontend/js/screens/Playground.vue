@@ -9,6 +9,7 @@ import ConversationTokens from '../components/ConversationTokens.vue';
 import EmptyState from '../components/EmptyState.vue';
 import InfoPanel from '../components/InfoPanel.vue';
 import Icon from '../components/Icon.vue';
+import UnresolvableHint from '../components/UnresolvableHint.vue';
 import { useAgent } from '../composables/useAgent';
 import { useConversation } from '../composables/useConversation';
 import { forget, recall, remember } from '../utils/lastConversation';
@@ -32,7 +33,51 @@ const slugRef = computed(() => slug.value);
 const conversationIdRef = computed(() => conversationId.value);
 
 const { agent: agentDetail, loading, notFound, error } = useAgent(slugRef);
-const { entries, sending, send, reset, clear, totals } = useConversation(slugRef, conversationIdRef);
+const { entries, approval, approvalError, sending, send, retry, reset, clear, totals } = useConversation(slugRef, conversationIdRef);
+
+const decisions = ref({});
+
+watch(() => approval.value?.revision, () => {
+    decisions.value = {};
+});
+watch(conversationId, () => {
+    decisions.value = {};
+});
+
+function onDecision(id, decision) {
+    decisions.value = { ...decisions.value, [id]: decision };
+
+    if (approval.value?.requests.length === 1) {
+        send('', setConversation, { approval: { messageId: approval.value.messageId, revision: approval.value.revision, decisions: { ...decisions.value } } });
+    }
+}
+
+function onContinueApproval() {
+    if (approval.value) {
+        send('', setConversation, { approval: { messageId: approval.value.messageId, revision: approval.value.revision, decisions: { ...decisions.value } } });
+    }
+}
+
+function approvalFor(entry) {
+    if (!approval.value || entry.kind !== 'tool' || entry.turnId !== approval.value.messageId) {
+        return null;
+    }
+
+    const request = approval.value.requests.find((candidate) => candidate.id === entry.toolCallId);
+
+    if (!request) {
+        return null;
+    }
+
+    return {
+        reason: request.reason,
+        decision: decisions.value[request.id],
+        disabled: sending.value || approval.value.state === 'running' || notFound.value || agentDetail.value?.available === false,
+        onDecide: (decision) => onDecision(request.id, decision),
+    };
+}
+
+const agentMissing = computed(() => notFound.value);
 
 const model = ref(null);
 
@@ -146,7 +191,7 @@ const streaming = window.AiNexus?.streaming ?? true;
                         class="badge badge-danger"
                     >This agent no longer exists — the conversation is read-only</span>
                     <span
-                        v-if="agentDetail && !agentDetail.capabilities?.conversational"
+                        v-if="agentDetail?.available && !agentDetail.capabilities?.conversational"
                         data-testid="stateless-notice"
                         title="This agent does not keep conversation state"
                         class="badge badge-secondary d-inline-flex align-items-center gap-1"
@@ -154,13 +199,13 @@ const streaming = window.AiNexus?.streaming ?? true;
                     <span
                         v-if="!streaming"
                         data-testid="streaming-notice"
-                        title="Streaming is disabled for this runtime"
+                        title="This server adapter buffers AiNexus's response until the turn finishes. Use a supported streaming runtime for live updates."
                         class="badge badge-warning d-inline-flex align-items-center gap-1"
                     ><Icon name="info" />This runtime buffers responses — replies appear all at once.</span>
                 </div>
                 <div class="d-flex align-items-center gap-1 flex-shrink-0">
                     <ConversationMenu
-                        :can-clear="entries.length > 0"
+                        :can-clear="entries.length > 0 && !sending && approval?.state !== 'running'"
                         @new="dropRemembered(); reset(); setConversation(null)"
                         @clear="dropRemembered(); clear().then(() => setConversation(null))"
                     />
@@ -176,6 +221,20 @@ const streaming = window.AiNexus?.streaming ?? true;
                 </div>
             </header>
             <div
+                v-if="agentDetail?.available === false"
+                class="px-3 pt-3"
+            >
+                <UnresolvableHint
+                    :kind="agentDetail.error_kind"
+                    :dependencies="agentDetail.unresolvable ?? []"
+                    :error="agentDetail.error"
+                />
+                <p class="mt-2 small text-muted">
+                    Fix the error above, then refresh. Saved conversations remain readable.
+                </p>
+            </div>
+            <div
+                v-if="agentDetail?.available !== false || entries.length > 0"
                 class="playground-thread"
                 :class="{ 'playground-thread-empty': entries.length === 0 }"
             >
@@ -184,14 +243,51 @@ const streaming = window.AiNexus?.streaming ?? true;
                     v-else
                     :entries="entries"
                     :agent-model="agentDetail?.model ?? null"
+                    :approval-for="approvalFor"
+                    :on-retry="agentDetail?.available ? (entry) => retry(entry.id, setConversation, model) : null"
                 />
             </div>
-            <div class="playground-composer">
+            <div
+                v-else
+                class="flex-grow-1"
+            />
+            <div
+                v-if="agentDetail?.available !== false"
+                class="playground-composer"
+            >
                 <div class="playground-composer-inner">
+                    <div
+                        v-if="approval"
+                        data-testid="approval-summary"
+                        role="status"
+                        class="mb-3 d-flex flex-column gap-2 small text-muted"
+                    >
+                        <p class="mb-0">
+                            {{ approval.state === 'running'
+                                ? 'Approval decisions submitted. The run may still be processing. Reload to check its status; do not repeat the action.'
+                                : 'Review the tool calls above to continue, or start a new conversation.' }}
+                        </p>
+                        <button
+                            v-if="approval.requests.length > 1 && approval.state === 'pending'"
+                            type="button"
+                            class="btn btn-sm btn-primary align-self-start"
+                            :disabled="sending || agentMissing || !approval.requests.every((request) => decisions[request.id])"
+                            @click="onContinueApproval"
+                        >
+                            Continue with decisions
+                        </button>
+                    </div>
+                    <p
+                        v-if="approvalError"
+                        role="alert"
+                        class="mb-3 small text-danger"
+                    >
+                        {{ approvalError }}
+                    </p>
                     <ChatComposer
                         :models="agentDetail?.models ?? []"
                         :model="model"
-                        :disabled="sending || notFound || agentDetail?.available === false"
+                        :disabled="sending || notFound || Boolean(approval)"
                         :auto-focus="entries.length === 0"
                         @send="(message, files) => send(message, setConversation, { files, model })"
                         @model-change="(next) => model = next"

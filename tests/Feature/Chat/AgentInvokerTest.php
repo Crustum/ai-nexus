@@ -9,7 +9,6 @@ use Crustum\Ai\Responses\Data\Meta;
 use Crustum\Ai\Responses\Data\TextUsage;
 use Crustum\Ai\Responses\Data\ToolCall;
 use Crustum\Ai\Responses\TextResponse;
-use Crustum\AiNexus\Chat\AiNexusConversationalAgent;
 use Crustum\AiNexus\Chat\StreamEmitter;
 use Crustum\AiNexus\Discovery\DiscoveredAgent;
 use TestApp\Ai\Agents\ExtractorAgent;
@@ -120,14 +119,7 @@ it('titles the conversation from the first message', function (): void {
 });
 
 it('stores the user turn and the assistant turn', function (): void {
-    fakeChatAgent(SupportAgent::class, function (): string {
-        // Keep the two rows in different milliseconds: ids are time-sortable
-        // uuid7 and datetimes persist with second precision, so same-ms rows
-        // would order randomly on a fast database.
-        usleep(5000);
-
-        return 'The answer is 42.';
-    });
+    fakeChatAgent(SupportAgent::class, ['The answer is 42.']);
 
     invokeChat(SupportAgent::class, 'What is the answer?');
 
@@ -154,8 +146,8 @@ it('promotes token counts and keeps the full usage breakdown', function (): void
     [, $messages] = chatTables();
     $assistant = $messages->find()->where(['role' => 'assistant'])->firstOrFail();
 
-    expect($assistant->get('prompt_tokens'))->toBe(142)
-        ->and($assistant->get('completion_tokens'))->toBe(89)
+    expect($assistant->get('input_tokens'))->toBe(142)
+        ->and($assistant->get('output_tokens'))->toBe(89)
         ->and($assistant->get('usage'))->toBe([
             'input_tokens' => 142,
             'output_tokens' => 89,
@@ -274,7 +266,7 @@ it('still closes the stream cleanly when the agent fails', function (): void {
     expect(end($written))->toBe('[DONE]');
 });
 
-it('surfaces an exception thrown inside a developer tool', function (): void {
+it('surfaces a developer tool exception using the SDK failure behavior', function (): void {
     fakeChatAgent(FlakyToolAgent::class, [
         new ToolCall(id: 'call_1', name: 'BrokenLedgerTool', arguments: ['entry' => '42']),
     ]);
@@ -283,9 +275,15 @@ it('surfaces an exception thrown inside a developer tool', function (): void {
 
     [, $messages] = chatTables();
 
-    expect(chatPart($result['parts'], 'error')['errorText'])->toBe('Ledger service unavailable')
-        ->and($messages->find()->where(['role' => 'error'])->firstOrFail()->get('metadata')['exception_class'])
-        ->toBe(RuntimeException::class);
+    if (sdkRecoversToolFailures()) {
+        expect(chatPart($result['parts'], 'tool-output-error')['errorText'])->toBe('The tool call failed: Ledger service unavailable')
+            ->and(chatPart($result['parts'], 'error'))->toBeNull()
+            ->and($messages->find()->where(['role' => 'assistant'])->firstOrFail()->get('status'))->toBe('completed');
+    } else {
+        expect(chatPart($result['parts'], 'error')['errorText'])->toBe('Ledger service unavailable')
+            ->and($messages->find()->where(['role' => 'error'])->firstOrFail()->get('metadata')['exception_class'])
+            ->toBe(RuntimeException::class);
+    }
 });
 
 it('closes out a tool invocation the exception left hanging', function (): void {
@@ -356,25 +354,11 @@ it('attaches the row to the assistant turn it produced', function (): void {
 });
 
 it('records one row per call when a turn uses several tools', function (): void {
-    $responses = [
+    fakeChatAgent(TwoToolAgent::class, [
         new ToolCall(id: 'call_1', name: 'SearchProductsTool', arguments: ['query' => 'hoodie']),
         new ToolCall(id: 'call_2', name: 'SearchProductsTool', arguments: ['query' => 'scarf']),
         'Found both.',
-    ];
-    $calls = 0;
-    fakeChatAgent(TwoToolAgent::class, function () use (&$calls, $responses): mixed {
-        $response = $responses[$calls] ?? end($responses);
-        $calls++;
-
-        if ($calls === 2) {
-            // Keep the two invocation rows in different milliseconds: ids are
-            // time-sortable uuid7 and started_at persists with second precision,
-            // so same-ms rows would order randomly on a fast database.
-            usleep(5000);
-        }
-
-        return $response;
-    });
+    ]);
 
     invokeChat(TwoToolAgent::class, 'Find a hoodie and a scarf');
 
@@ -443,12 +427,12 @@ it('sends a stateless agent only the current message', function (): void {
         ->and($captured[1])->toBe([]);
 });
 
-it('never wraps a stateless agent', function (): void {
+it('gives a stateless approval wrapper an empty history', function (): void {
     fakeChatAgent(WeatherAgent::class, ['Clear skies.']);
 
     $wrapped = null;
     $listener = function (StreamingAgent $event) use (&$wrapped): void {
-        $wrapped = $event->prompt->agent instanceof AiNexusConversationalAgent;
+        $wrapped = $event->prompt->agent->messages();
     };
     EventManager::instance()->on(StreamingAgent::eventName(), $listener);
 
@@ -458,7 +442,7 @@ it('never wraps a stateless agent', function (): void {
         stopWatchingStreamedHistory($listener);
     }
 
-    expect($wrapped)->toBeFalse();
+    expect($wrapped)->toBe([]);
 });
 
 it('runs on the model the send asks for', function (): void {

@@ -3,11 +3,15 @@ declare(strict_types=1);
 
 namespace Crustum\AiNexus\Chat;
 
+use Crustum\Ai\Attributes\CacheInstructions;
+use Crustum\Ai\Attributes\CacheToolDefinitions;
 use Crustum\Ai\Attributes\Strict;
 use Crustum\Ai\Contracts\Agent;
 use Crustum\Ai\Contracts\Conversational;
 use Crustum\Ai\Contracts\HasMiddleware;
 use Crustum\Ai\Contracts\HasProviderOptions;
+use Crustum\Ai\Contracts\HasSkills;
+use Crustum\Ai\Contracts\HasStructuredOutput;
 use Crustum\Ai\Contracts\HasTools;
 use Crustum\Ai\Contracts\Providers\TextProvider;
 use Crustum\Ai\Enums\Lab;
@@ -33,13 +37,13 @@ use Stringable;
  *
  * - `HasStructuredOutput` — the SDK refuses to stream any agent that implements
  *   it, so carrying it here would break every conversational stream.
- *   Structured agents are invoked undecorated via `prompt()` instead.
+ *   Structured agents use a schema-forwarding subclass and `prompt()` instead.
  * - `RemembersConversations` — the SDK's middleware gathering looks for the
  *   trait. Leaving it off is what keeps the SDK's `RememberConversation`
  *   middleware and the developer's own store out of the picture, which is the
  *   whole point of supplying history ourselves.
  */
-class AiNexusConversationalAgent implements Agent, Conversational, HasMiddleware, HasProviderOptions, HasTools
+class AiNexusConversationalAgent implements Agent, Conversational, HasMiddleware, HasProviderOptions, HasSkills, HasTools
 {
     /**
      * The aliases keep the trait's own implementations reachable after the
@@ -50,12 +54,18 @@ class AiNexusConversationalAgent implements Agent, Conversational, HasMiddleware
         getProvidersAndModels as protected promptableProvidersAndModels;
         getTimeout as protected promptableTimeout;
         getDefaultModelFor as protected promptableDefaultModelFor;
+        resolveAgentTools as protected promptableAgentTools;
     }
 
     /**
      * The wrapped agent's own generation options, resolved once.
      */
     protected TextGenerationOptions $options;
+
+    /**
+     * Paused turn continuation, when resuming an approval checkpoint.
+     */
+    protected ?ApprovalContinuation $approvalContinuation = null;
 
     /**
      * Wrap an agent, supplying AiNexus thread history as its messages.
@@ -83,6 +93,12 @@ class AiNexusConversationalAgent implements Agent, Conversational, HasMiddleware
      */
     public static function for(Agent $agent, array $history = []): self
     {
+        if ($agent instanceof HasStructuredOutput) {
+            return Strict::isAppliedTo($agent)
+                ? new StrictAiNexusStructuredAgent($agent, $history)
+                : new AiNexusStructuredAgent($agent, $history);
+        }
+
         return Strict::isAppliedTo($agent)
             ? new StrictAiNexusConversationalAgent($agent, $history)
             : new self($agent, $history);
@@ -129,13 +145,59 @@ class AiNexusConversationalAgent implements Agent, Conversational, HasMiddleware
     }
 
     /**
+     * Resume a paused approval checkpoint with this wrapper.
+     *
+     * @param \Crustum\AiNexus\Chat\ApprovalContinuation $continuation Paused turn continuation.
+     * @return $this
+     */
+    public function continuingApproval(ApprovalContinuation $continuation): static
+    {
+        $this->approvalContinuation = $continuation;
+
+        return $this;
+    }
+
+    /**
      * The wrapped agent's middleware, or nothing when it declares none.
      *
      * @return array<int, mixed>
      */
     public function middleware(): array
     {
-        return $this->agent instanceof HasMiddleware ? $this->agent->middleware() : [];
+        $middleware = $this->agent instanceof HasMiddleware ? $this->agent->middleware() : [];
+
+        if ($this->options->cacheInstructions instanceof CacheInstructions || $this->options->cacheToolDefinitions instanceof CacheToolDefinitions) {
+            array_unshift($middleware, new ForwardCacheOptions(
+                $this->options->cacheInstructions,
+                $this->options->cacheToolDefinitions,
+            ));
+        }
+
+        if ($this->approvalContinuation instanceof ApprovalContinuation) {
+            array_unshift($middleware, new RecordApprovalResults($this->approvalContinuation));
+        }
+
+        return $middleware;
+    }
+
+    /**
+     * Skills exposed by the wrapped agent.
+     *
+     * @return iterable<\Closure|\Crustum\Ai\Skills\Skill|string>
+     */
+    public function skills(): iterable
+    {
+        return $this->agent instanceof HasSkills ? $this->agent->skills() : [];
+    }
+
+    /**
+     * Agent tools resolved against the wrapped agent.
+     *
+     * @return array<int, \Crustum\Ai\Contracts\Agent|\Crustum\Ai\Contracts\Tool|\Crustum\Ai\Providers\Tools\ProviderTool>|null
+     */
+    protected function resolveAgentTools(): ?array
+    {
+        return $this->promptableAgentTools() ?? $this->callOnAgent('resolveAgentTools', []);
     }
 
     /**

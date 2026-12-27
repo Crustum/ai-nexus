@@ -32,6 +32,10 @@ describe('dispatch', () => {
             { type: 'tool-output-available', toolCallId: 'call_1', output: 'ok' },
             { onToolOutput: (id, output) => calls.push(['out', id, output]) },
         );
+        dispatch(
+            { type: 'tool-output-available', toolCallId: 'call_1', output: 'partial', preliminary: true },
+            { onToolOutput: (id, output) => calls.push(['out', id, output]) },
+        );
 
         expect(calls).toEqual([
             ['in', 'call_1', 'Search', { q: 'x' }],
@@ -39,16 +43,17 @@ describe('dispatch', () => {
         ]);
     });
 
-    it('finishes with usage on data-ai-nexus-end', () => {
+    it('finishes with usage and the completed turn on data-ai-nexus-end', () => {
         let seen = null;
         const usage = { input_tokens: 1, output_tokens: 2 };
+        const turn = { message: { id: 'a1' }, tool_invocations: [] };
 
         dispatch(
-            { type: 'data-ai-nexus-end', data: { assistantMessageId: 'a1', usage, durationMs: 5 } },
-            { onFinish: (id, u, ms) => { seen = [id, u, ms]; } },
+            { type: 'data-ai-nexus-end', data: { assistantMessageId: 'a1', usage, durationMs: 5, turn } },
+            { onFinish: (id, u, ms, t) => { seen = [id, u, ms, t]; } },
         );
 
-        expect(seen).toEqual(['a1', usage, 5]);
+        expect(seen).toEqual(['a1', usage, 5, turn]);
     });
 
     it('ignores stream lifecycle markers', () => {
@@ -72,7 +77,7 @@ describe('dispatch', () => {
 
     it('finishes on bare finish with usage', () => {
         let seen = null;
-        const usage = { input_tokens: 3, completion_tokens: 4 };
+        const usage = { input_tokens: 3, output_tokens: 4 };
 
         dispatch(
             { type: 'finish', usage },
@@ -84,6 +89,44 @@ describe('dispatch', () => {
 
     it('builds chat errors', () => {
         expect(toChatError({ type: 'error', errorText: 'bad', data: {} }).message).toBe('bad');
+    });
+
+    it('routes approval requests and denials', () => {
+        const seen = [];
+
+        dispatch(
+            { type: 'tool-approval-request', toolCallId: 'c1', approvalId: 'c1', reason: 'Need ok.' },
+            { onApproval: (id) => seen.push(['approval', id]) },
+        );
+        dispatch(
+            { type: 'tool-output-denied', toolCallId: 'c1' },
+            { onToolDenied: (id) => seen.push(['denied', id]) },
+        );
+        dispatch({ type: 'data-ai-nexus-resume', data: { assistantMessageId: 'm1' } }, {});
+
+        expect(seen).toEqual([['approval', 'c1'], ['denied', 'c1']]);
+    });
+
+    it('routes source-url parts as normalized sources', () => {
+        let seen = null;
+
+        dispatch(
+            { type: 'source-url', sourceId: 'https://example.com/a', url: 'https://example.com/a', title: 'A' },
+            { onSource: (source) => { seen = source; } },
+        );
+
+        expect(seen).toEqual({ url: 'https://example.com/a', title: 'A' });
+    });
+
+    it('routes source-url parts without titles as untitled sources', () => {
+        let seen = null;
+
+        dispatch(
+            { type: 'source-url', sourceId: 'https://example.com/a', url: 'https://example.com/a' },
+            { onSource: (source) => { seen = source; } },
+        );
+
+        expect(seen).toEqual({ url: 'https://example.com/a', title: null });
     });
 });
 

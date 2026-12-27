@@ -13,13 +13,17 @@ use Cake\ORM\Entity;
  * @property string $role
  * @property string|null $content
  * @property array<int, mixed> $attachments
- * @property array<int, mixed> $tool_calls
- * @property array<int, mixed> $tool_results
+ * @property array<int, mixed>|null $steps
+ * @property ?array<int, mixed> $step_observations
+ * @property array<int, mixed>|null $parts
+ * @property string|null $approval_state
+ * @property array<string, mixed>|null $approval
+ * @property string|null $status
  * @property array<string, mixed> $usage
  * @property array<string, mixed> $meta
  * @property array<string, mixed> $metadata
- * @property int|null $prompt_tokens
- * @property int|null $completion_tokens
+ * @property int|null $input_tokens
+ * @property int|null $output_tokens
  * @property int|null $duration_ms
  * @property \Cake\I18n\DateTime|null $created_at
  */
@@ -36,13 +40,17 @@ class AiNexusMessage extends Entity
         'role' => true,
         'content' => true,
         'attachments' => true,
-        'tool_calls' => true,
-        'tool_results' => true,
+        'steps' => true,
+        'step_observations' => true,
+        'parts' => true,
+        'approval_state' => true,
+        'approval' => true,
+        'status' => true,
         'usage' => true,
         'meta' => true,
         'metadata' => true,
-        'prompt_tokens' => true,
-        'completion_tokens' => true,
+        'input_tokens' => true,
+        'output_tokens' => true,
         'duration_ms' => true,
         'created_at' => true,
     ];

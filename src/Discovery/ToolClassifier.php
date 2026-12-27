@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace Crustum\AiNexus\Discovery;
 
 use Crustum\Ai\Contracts\Agent;
-use Crustum\Ai\Contracts\HasTools;
 use Crustum\Ai\Contracts\Tool;
 use Crustum\Ai\Providers\Tools\ProviderTool;
 use Crustum\Ai\Tools\AgentTool;
@@ -22,6 +21,15 @@ use Crustum\Ai\Tools\ToolNameResolver;
 class ToolClassifier
 {
     /**
+     * Wire the classifier with its agent tool resolver.
+     *
+     * @param \Crustum\AiNexus\Discovery\AgentTools $tools Agent tool resolver.
+     */
+    public function __construct(protected AgentTools $tools = new AgentTools())
+    {
+    }
+
+    /**
      * Name and kind rows for every tool the agent exposes.
      *
      * @param object $agent Agent under inspection.
@@ -29,13 +37,9 @@ class ToolClassifier
      */
     public function classify(object $agent): array
     {
-        if (!$agent instanceof HasTools) {
-            return [];
-        }
-
         $tools = [];
 
-        foreach ($agent->tools() as $tool) {
+        foreach ($this->tools->for($agent) as $tool) {
             $tools[] = $this->classifyTool($tool);
         }
 
@@ -51,6 +55,8 @@ class ToolClassifier
     protected function classifyTool(mixed $tool): array
     {
         return match (true) {
+            $tool instanceof AgentTool => ['name' => $tool->name(), 'type' => 'agent'],
+            $tool instanceof McpTool, $tool instanceof McpServerTool => ['name' => $tool->name(), 'type' => 'mcp'],
             $tool instanceof Agent => ['name' => (new AgentTool($tool))->name(), 'type' => 'agent'],
             $tool instanceof Tool => ['name' => ToolNameResolver::resolve($tool), 'type' => 'tool'],
             McpTool::supports($tool) => ['name' => (new McpTool($tool))->name(), 'type' => 'mcp'],

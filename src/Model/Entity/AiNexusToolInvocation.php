@@ -12,7 +12,9 @@ use Cake\ORM\Entity;
  * @property string $conversation_id
  * @property string|null $message_id
  * @property string $invocation_id
- * @property string $tool_invocation_id
+ * @property string|null $tool_invocation_id
+ * @property string|null $tool_call_id
+ * @property string|null $provider
  * @property string $type
  * @property string $name
  * @property string $status
@@ -38,6 +40,8 @@ class AiNexusToolInvocation extends Entity
         'message_id' => true,
         'invocation_id' => true,
         'tool_invocation_id' => true,
+        'tool_call_id' => true,
+        'provider' => true,
         'type' => true,
         'name' => true,
         'arguments' => true,

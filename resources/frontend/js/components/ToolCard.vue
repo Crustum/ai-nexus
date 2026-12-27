@@ -9,6 +9,10 @@ const props = defineProps({
         type: Object,
         required: true,
     },
+    approval: {
+        type: Object,
+        default: null,
+    },
 });
 
 const open = ref(false);
@@ -29,7 +33,7 @@ function typeIcon() {
         <button
             type="button"
             class="tool-card-toggle"
-            :aria-expanded="open"
+            :aria-expanded="open || Boolean(props.approval)"
             :aria-label="`${props.entry.name} tool call`"
             @click="open = !open"
         >
@@ -62,7 +66,7 @@ function typeIcon() {
             </span>
         </button>
         <div
-            v-if="open"
+            v-if="open || props.approval"
             class="card-body d-flex flex-column gap-3 pt-0"
         >
             <JsonView
@@ -70,13 +74,51 @@ function typeIcon() {
                 :value="props.entry.arguments"
                 test-id="tool-arguments"
             />
+            <div
+                v-if="props.approval"
+                data-testid="tool-approval"
+                class="d-flex flex-column gap-2"
+            >
+                <p class="small fw-semibold mb-0">
+                    Approval required
+                </p>
+                <p class="small text-muted mb-0">
+                    {{ props.approval.reason ?? 'This tool needs your permission before it can run.' }}
+                </p>
+                <div class="d-flex gap-2">
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-primary"
+                        :disabled="props.approval.disabled"
+                        :aria-pressed="props.approval.decision === 'approve'"
+                        @click="props.approval.onDecide('approve')"
+                    >
+                        {{ props.approval.decision === 'approve' ? 'Approved' : 'Approve' }}
+                    </button>
+                    <button
+                        type="button"
+                        class="btn btn-sm btn-outline-secondary"
+                        :disabled="props.approval.disabled"
+                        :aria-pressed="props.approval.decision === 'deny'"
+                        @click="props.approval.onDecide('deny')"
+                    >
+                        {{ props.approval.decision === 'deny' ? 'Denied' : 'Deny' }}
+                    </button>
+                </div>
+            </div>
             <JsonView
-                v-if="props.entry.status === 'error'"
+                v-else-if="props.entry.status === 'error' || props.entry.status === 'denied'"
                 label="Result"
-                :value="props.entry.error"
+                :value="props.entry.error ?? props.entry.result ?? 'The user declined this action.'"
                 test-id="tool-result"
-                tone="error"
+                :tone="props.entry.status === 'error' ? 'error' : null"
             />
+            <p
+                v-else-if="props.entry.status === 'paused'"
+                class="small text-muted mb-0"
+            >
+                This call paused before execution. It has no active approval request.
+            </p>
             <p
                 v-else-if="props.entry.status === 'pending'"
                 class="small text-muted mb-0"

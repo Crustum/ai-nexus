@@ -59,6 +59,7 @@ class FakeSubAgent implements Agent
      * @param \Crustum\Ai\Enums\Lab|array|string|null $provider Provider override.
      * @param string|null $model Model override.
      * @param int|null $timeout Request timeout.
+     * @param \Closure|null $stopCheck Stop check hook.
      * @return \Crustum\Ai\Responses\StreamableAgentResponse
      * @throws \RuntimeException Always.
      */

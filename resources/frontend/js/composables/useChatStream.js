@@ -38,12 +38,10 @@ export function dispatch(part, handlers) {
             break;
         }
         case 'source-url':
-            if (handlers.onSource) {
-                handlers.onSource(part.data ?? part);
-            } else {
-                handlers.onPart?.(part);
-            }
-
+            handlers.onSource?.({
+                url: part.url,
+                title: typeof part.title === 'string' ? part.title : null,
+            });
             break;
         case 'tool-output-denied':
             if (handlers.onToolDenied) {
@@ -54,12 +52,7 @@ export function dispatch(part, handlers) {
 
             break;
         case 'tool-approval-request':
-            if (handlers.onApproval) {
-                handlers.onApproval(part.data ?? part);
-            } else {
-                handlers.onPart?.(part);
-            }
-
+            handlers.onApproval?.(part.toolCallId ?? '');
             break;
         case 'data-ai-nexus-start':
         case 'data-synapse-start':
@@ -86,7 +79,10 @@ export function dispatch(part, handlers) {
             handlers.onToolInput?.(part.toolCallId ?? '', part.toolName ?? 'tool', part.input);
             break;
         case 'tool-output-available':
-            handlers.onToolOutput?.(part.toolCallId ?? '', part.output);
+            if (!part.preliminary) {
+                handlers.onToolOutput?.(part.toolCallId ?? '', part.output);
+            }
+
             break;
         case 'tool-output-error':
             handlers.onToolError?.(part.toolCallId ?? '', part.errorText ?? 'The tool failed.');
@@ -109,7 +105,10 @@ export function dispatch(part, handlers) {
                 (part.data?.assistantMessageId ?? null),
                 (part.data?.usage ?? null),
                 (part.data?.durationMs ?? null),
+                (part.data?.turn ?? null),
             );
+            break;
+        case 'data-ai-nexus-resume':
             break;
         default:
             handlers.onPart?.(part);
@@ -132,8 +131,11 @@ export function toChatError(part) {
 export async function streamChat(slug, body, handlers, signal) {
     const hasFiles = (body.files?.length ?? 0) > 0;
     const base = spaBasePath().replace(/\/$/, '');
+    const endpoint = body.approval
+        ? `messages/${encodeURIComponent(body.approval.messageId)}/approvals`
+        : 'send';
 
-    const response = await fetch(`${base}/api/chat/${encodeURIComponent(slug)}/send`, {
+    const response = await fetch(`${base}/api/chat/${encodeURIComponent(slug)}/${endpoint}`, {
         method: 'POST',
         signal,
         headers: {
@@ -142,16 +144,20 @@ export async function streamChat(slug, body, handlers, signal) {
             'X-Requested-With': 'XMLHttpRequest',
             'X-CSRF-TOKEN': csrfToken(),
         },
-        body: hasFiles ? toFormData(body) : JSON.stringify(body),
+        body: body.approval ? JSON.stringify(body.approval) : (hasFiles ? toFormData(body) : JSON.stringify(body)),
     });
 
     if (!response.ok || !response.body) {
-        throw new Error(`AiNexus chat request failed: ${response.status}`);
+        const failure = await response.json().catch(() => null);
+
+        throw new Error(failure?.message ?? `AiNexus chat request failed: ${response.status}`);
     }
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
+    let completed = false;
+    let terminated = false;
 
     for (;;) {
         const { done, value } = await reader.read();
@@ -168,7 +174,12 @@ export async function streamChat(slug, body, handlers, signal) {
         for (const event of events) {
             const payload = event.replace(/^data: /gm, '').trim();
 
-            if (payload === '' || payload === '[DONE]' || payload.startsWith(':')) {
+            if (payload === '[DONE]') {
+                terminated = true;
+                continue;
+            }
+
+            if (payload === '' || payload.startsWith(':')) {
                 continue;
             }
 
@@ -180,8 +191,23 @@ export async function streamChat(slug, body, handlers, signal) {
                 continue;
             }
 
+            if (part.type === 'data-ai-nexus-end' || part.type === 'data-synapse-end') {
+                completed = true;
+            }
+
             dispatch(part, handlers);
         }
+    }
+
+    if (!completed || !terminated) {
+        // Some transports trim the final separator; the complete sentinel still proves termination.
+        if (!terminated && buffer.trim() === 'data: [DONE]') {
+            terminated = true;
+        }
+    }
+
+    if (!completed || !terminated) {
+        throw new Error('The stream ended before the response was saved. Reload the conversation to check its status.');
     }
 }
 

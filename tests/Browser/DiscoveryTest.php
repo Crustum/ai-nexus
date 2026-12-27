@@ -7,6 +7,9 @@ declare(strict_types=1);
 */
 
 use Cake\Core\Configure;
+use Crustum\AiNexus\Discovery\AgentSlug;
+use TestApp\Ai\Agents\BrokenAgent;
+use TestApp\Ai\Agents\SupportAgent;
 
 beforeEach(function (): void {
     useTestAppAgents();
@@ -67,6 +70,37 @@ it('explains why an agent cannot be instantiated and how to fix it', function ()
         ->assertSee('$this->app->bind(');
 });
 
+it('explains unavailable agents when opened from the sidebar', function (): void {
+    visit('/ai_nexus')
+        ->click('[data-testid="sidebar-agent-name"][title="IncomeProtectionRecommendationDataCollectorBrokenAgent"]')
+        ->assertPathContains('/playground/')
+        ->assertMissing('@agent-card-unavailable')
+        ->assertPresent('@unresolvable-hint')
+        ->assertSeeIn('@unresolvable-hint', 'an interface with no binding')
+        ->assertSeeIn('@unresolvable-hint', '$this->app->bind(')
+        ->assertDontSee('Stateless — each message is sent independently')
+        ->assertMissing('@chat-empty')
+        ->assertMissing('@chat-composer')
+        ->assertNoJavaScriptErrors();
+});
+
+it('keeps saved history readable when its agent becomes unavailable', function (): void {
+    fakeChatAgent(SupportAgent::class, ['Saved answer.']);
+    sendMessage('test-app.ai.agents.support-agent', 'A saved question');
+    [$conversations] = chatTables();
+    $conversation = $conversations->find()->firstOrFail();
+    $conversation->set('agent_class', BrokenAgent::class);
+
+    $conversations->saveOrFail($conversation);
+
+    visit('/ai_nexus/playground/' . AgentSlug::make(BrokenAgent::class) . "?c={$conversation->id}")
+        ->assertPresent('@unresolvable-hint')
+        ->assertSeeIn('@unresolvable-hint', 'an interface with no binding')
+        ->assertSeeIn('@message-assistant', 'Saved answer.')
+        ->assertMissing('@chat-composer')
+        ->assertNoJavaScriptErrors();
+});
+
 it('opens the playground when a card is clicked', function (): void {
     visit('/ai_nexus')
         ->click('WeatherAgent')
@@ -83,8 +117,8 @@ it('truncates long agent names in discovery cards and the sidebar at desktop wid
 
     expectNameToTruncate(
         $page,
-        '[data-testid="agent-card-name"][title="ExpenditureDetailsRelatedNotesAnalyzer"]',
-        'ExpenditureDetailsRelatedNotesAnalyzer',
+        '[data-testid="agent-card-name"][title="ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting"]',
+        'ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting',
     );
 
     expectNameToTruncate(
@@ -95,8 +129,8 @@ it('truncates long agent names in discovery cards and the sidebar at desktop wid
 
     expectNameToTruncate(
         $page,
-        '[data-testid="sidebar-agent-name"][title="ExpenditureDetailsRelatedNotesAnalyzer"]',
-        'ExpenditureDetailsRelatedNotesAnalyzer',
+        '[data-testid="sidebar-agent-name"][title="ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting"]',
+        'ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting',
     );
 
     $page->assertNoJavaScriptErrors();
@@ -107,8 +141,8 @@ it('keeps long agent names clipped inside constrained mobile-width layouts', fun
 
     expectNameToTruncate(
         $page,
-        '[data-testid="agent-card-name"][title="ExpenditureDetailsRelatedNotesAnalyzer"]',
-        'ExpenditureDetailsRelatedNotesAnalyzer',
+        '[data-testid="agent-card-name"][title="ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting"]',
+        'ExpenditureDetailsRelatedNotesAnalyzerForComprehensiveQuarterlyReporting',
     );
 
     expectNameToTruncate(

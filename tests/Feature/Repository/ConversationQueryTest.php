@@ -70,8 +70,9 @@ function seedMessage(string $id, string $conversationId, string $role, array $da
         'role' => $role,
         'content' => 'Message content',
         'attachments' => [],
-        'tool_calls' => [],
-        'tool_results' => [],
+        'steps' => [],
+        'parts' => [],
+        'status' => 'completed',
         'usage' => [],
         'meta' => [],
         'metadata' => [],
@@ -134,7 +135,7 @@ it('reports the agent, tokens and tool count per row', function (): void {
         'm0000000-0000-0000-0000-000000000001',
         'c0000000-0000-0000-0000-000000000001',
         'assistant',
-        ['prompt_tokens' => 200, 'completion_tokens' => 50],
+        ['input_tokens' => 200, 'output_tokens' => 50],
     );
     seedInvocation('t0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001');
 
@@ -144,8 +145,8 @@ it('reports the agent, tokens and tool count per row', function (): void {
         ->and($row['agent_slug'])->toBe('test-app.ai.agents.support-agent')
         ->and($row['agent_available'])->toBeTrue()
         ->and($row['tool_calls'])->toBe(1)
-        ->and($row['prompt_tokens'])->toBe(200)
-        ->and($row['completion_tokens'])->toBe(50)
+        ->and($row['input_tokens'])->toBe(200)
+        ->and($row['output_tokens'])->toBe(50)
         ->and($row['total_tokens'])->toBe(250)
         ->and($row['status'])->toBe('success');
 });

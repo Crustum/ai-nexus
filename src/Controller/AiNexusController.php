@@ -11,8 +11,12 @@ use Crustum\Ai\Ai;
 use Crustum\Ai\Filesystem\FilesystemRegistry;
 use Crustum\AiNexus\Chat\AgentInvoker;
 use Crustum\AiNexus\Chat\AttachmentStore;
+use Crustum\AiNexus\Chat\ConversationPresenter;
 use Crustum\AiNexus\Chat\ConversationWriter;
 use Crustum\AiNexus\Chat\MessageHistory;
+use Crustum\AiNexus\Chat\RecordingScope;
+use Crustum\AiNexus\Chat\StepPresenter;
+use Crustum\AiNexus\Chat\ToolApprovals;
 use Crustum\AiNexus\Discovery\AgentDetail;
 use Crustum\AiNexus\Discovery\AgentDiscovery;
 use Crustum\AiNexus\Discovery\AgentMetadata;
@@ -147,15 +151,20 @@ abstract class AiNexusController extends Controller
         [$conversations, $messages, $invocations] = $this->tables();
 
         $attachments = new AttachmentStore();
-        $writer = new ConversationWriter($conversations, $messages);
+        $approvals = new ToolApprovals($conversations, $messages);
+        $writer = new ConversationWriter($conversations, $messages, $approvals);
 
         return new AgentInvoker(
             $writer,
             new MessageHistory($messages, $attachments),
             $attachments,
+            new RecordingScope(),
+            new ConversationPresenter($invocations, new StepPresenter()),
             EventManager::instance(),
             $this->container(),
             $invocations,
+            $messages,
+            $approvals,
         );
     }
 
@@ -166,7 +175,7 @@ abstract class AiNexusController extends Controller
      * the dashboard client contract. It is also exposed as the `data` view
      * variable for tests.
      *
-     * @param array<string, mixed>|array<int, mixed> $payload Response payload.
+     * @param array<array-key, mixed> $payload Response payload.
      * @param int $status Response status.
      * @return \Cake\Http\Response
      */

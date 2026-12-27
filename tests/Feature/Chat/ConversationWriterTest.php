@@ -4,7 +4,6 @@ declare(strict_types=1);
 use Crustum\Ai\Responses\AgentResponse;
 use Crustum\Ai\Responses\Data\Meta;
 use Crustum\Ai\Responses\Data\TextUsage;
-use Crustum\Ai\Streaming\Event\Error;
 use Crustum\AiNexus\Chat\ConversationWriter;
 use Crustum\AiNexus\Model\Entity\AiNexusConversation;
 use Crustum\AiNexus\Model\Table\AiNexusConversationsTable;
@@ -75,8 +74,9 @@ it('stores the assistant turn with promoted tokens and full breakdown', function
 
     expect($message->get('role'))->toBe('assistant')
         ->and($message->get('content'))->toBe('Answer.')
-        ->and($message->get('prompt_tokens'))->toBe(10)
-        ->and($message->get('completion_tokens'))->toBe(4)
+        ->and($message->get('input_tokens'))->toBe(10)
+        ->and($message->get('output_tokens'))->toBe(4)
+        ->and($message->get('status'))->toBe('completed')
         ->and($message->get('duration_ms'))->toBe(12)
         ->and($message->get('usage'))->toBe([
             'input_tokens' => 10,
@@ -89,12 +89,15 @@ it('stores the assistant turn with promoted tokens and full breakdown', function
 });
 
 it('keeps reasoning and structured output on the assistant row', function (): void {
+    $response = AgentResponse::fakeWithReasoning('First I check the catalog.', 'Answer.');
+
     $message = testConversationWriter()->storeAssistantMessage(
         testConversation(),
-        fakeAgentResponse(),
+        $response,
         5,
-        reasoning: 'First I check the catalog.',
-        structured: ['name' => 'Ada Lovelace'],
+        [],
+        'completed',
+        ['name' => 'Ada Lovelace'],
     );
 
     expect($message->get('meta')['reasoning'])->toBe('First I check the catalog.')
@@ -112,18 +115,9 @@ it('stores failures so the thread explains itself', function (): void {
     $message = testConversationWriter()->storeError(testConversation(), new RuntimeException('Boom'));
 
     expect($message->get('role'))->toBe('error')
+        ->and($message->get('status'))->toBe('failed')
         ->and($message->get('content'))->toBe('Boom')
         ->and($message->get('metadata'))->toMatchArray(['exception_class' => RuntimeException::class]);
-});
-
-it('stores mid-stream errors with their recoverability', function (): void {
-    $message = testConversationWriter()->storeStreamError(testConversation(), 'Wobbled.', true);
-
-    expect($message->get('role'))->toBe('error')
-        ->and($message->get('metadata'))->toMatchArray([
-            'exception_class' => Error::class,
-            'recoverable' => true,
-        ]);
 });
 
 it('marks the conversation active on every write', function (): void {

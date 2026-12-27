@@ -57,6 +57,14 @@ const ICONS = {
         vb: '0 0 20 20',
         body: '<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-12.75a.75.75 0 00-1.5 0v4.5a.75.75 0 00.45.685l3 1.25a.75.75 0 00.6-1.37L10.75 9.75V5.25z" clip-rule="evenodd"/>',
     },
+    pause: {
+        vb: '0 0 20 20',
+        body: '<path d="M6.5 4.5a.75.75 0 011.5 0v11a.75.75 0 01-1.5 0v-11zM12 4.5a.75.75 0 011.5 0v11a.75.75 0 01-1.5 0v-11z"/>',
+    },
+    slashCircle: {
+        vb: '0 0 20 20',
+        body: '<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.53-11.03a.75.75 0 010 1.06l-6.5 6.5a.75.75 0 01-1.06-1.06l6.5-6.5a.75.75 0 011.06 0z" clip-rule="evenodd"/>',
+    },
     timer: {
         vb: '0 0 24 24',
         stroke: true,
@@ -74,6 +82,11 @@ const ICONS = {
         vb: '0 0 24 24',
         stroke: true,
         body: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    },
+    retry: {
+        vb: '0 0 24 24',
+        stroke: true,
+        body: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
     },
     chevronDown: {
         vb: '0 0 20 20',

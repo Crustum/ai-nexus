@@ -102,17 +102,19 @@ it('ignores results without a pending row', function (): void {
 
 it('attaches a run rows to the assistant turn', function (): void {
     $recorder = new AiNexusRecorder(recorderTables(), recorderConversation());
+    $recorder->begin('inv_1', 'openai', 'test');
     $recorder->toolInvoking(invokingToolEvent());
-    $recorder->linkToMessage('inv_1', 'message-1');
+    $recorder->linkToMessage('message-1');
 
     expect(recorderTables()->find()->firstOrFail()->get('message_id'))->toBe('message-1');
 });
 
 it('leaves other runs rows unattached', function (): void {
     $recorder = new AiNexusRecorder(recorderTables(), recorderConversation());
+    $recorder->begin('inv_1', 'openai', 'test');
     $recorder->toolInvoking(invokingToolEvent('inv_1'));
     $recorder->toolInvoking(invokingToolEvent('inv_2'));
-    $recorder->linkToMessage('inv_1', 'message-1');
+    $recorder->linkToMessage('message-1');
 
     $rows = recorderTables()->find()->orderBy(['invocation_id' => 'ASC'])->all()->toList();
 

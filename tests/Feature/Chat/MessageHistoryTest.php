@@ -24,8 +24,9 @@ function seedHistoryMessage(string $id, string $conversationId, string $role, ar
         'role' => $role,
         'content' => 'Message content',
         'attachments' => [],
-        'tool_calls' => [],
-        'tool_results' => [],
+        'steps' => [],
+        'parts' => [],
+        'status' => 'completed',
         'usage' => [],
         'meta' => [],
         'metadata' => [],
@@ -99,34 +100,46 @@ it('rehydrates stored files onto the user message', function (): void {
 it('replays a tool turn back into the SDK message sequence', function (): void {
     seedHistoryMessage('m0000000-0000-0000-0000-000000000001', 'conv-1', 'user', ['content' => 'Find me a hoodie']);
     seedHistoryMessage('m0000000-0000-0000-0000-000000000002', 'conv-1', 'assistant', [
-        'content' => 'Found three matches.',
-        'tool_calls' => [['id' => 'call_1', 'name' => 'search_products', 'arguments' => ['query' => 'hoodie']]],
-        'tool_results' => [[
-            'id' => 'call_1',
-            'name' => 'search_products',
-            'arguments' => ['query' => 'hoodie'],
-            'result' => '3 matches',
+        'content' => null,
+        'steps' => [[
+            'text' => 'Found three matches.',
+            'tool_calls' => [['id' => 'call_1', 'name' => 'search_products', 'arguments' => ['query' => 'hoodie']]],
+            'tool_results' => [[
+                'id' => 'call_1',
+                'name' => 'search_products',
+                'arguments' => ['query' => 'hoodie'],
+                'result' => '3 matches',
+            ]],
+            'finish_reason' => 'tool_calls',
         ]],
     ]);
 
     $history = testMessageHistory()->for('conv-1');
 
-    expect($history)->toHaveCount(4)
+    expect($history)->toHaveCount(3)
         ->and($history[1])->toBeInstanceOf(AssistantMessage::class)
-        ->and($history[2])->toBeInstanceOf(ToolResultMessage::class)
-        ->and($history[3]->content)->toBe('Found three matches.');
+        ->and($history[1]->content)->toBe('Found three matches.')
+        ->and($history[2])->toBeInstanceOf(ToolResultMessage::class);
 });
 
 it('replays only the text of a tool call that never completed', function (): void {
     seedHistoryMessage('m0000000-0000-0000-0000-000000000001', 'conv-1', 'assistant', [
         'content' => 'Working on it.',
-        'tool_calls' => [['id' => 'call_1', 'name' => 'search_products', 'arguments' => []]],
-        'tool_results' => [],
+        'steps' => [[
+            'text' => 'Working on it.',
+            'tool_calls' => [['id' => 'call_1', 'name' => 'search_products', 'arguments' => []]],
+            'tool_results' => [],
+            'finish_reason' => 'tool_calls',
+        ]],
     ]);
     seedHistoryMessage('m0000000-0000-0000-0000-000000000002', 'conv-1', 'assistant', [
         'content' => null,
-        'tool_calls' => [['id' => 'call_2', 'name' => 'search_products', 'arguments' => []]],
-        'tool_results' => [],
+        'steps' => [[
+            'text' => '',
+            'tool_calls' => [['id' => 'call_2', 'name' => 'search_products', 'arguments' => []]],
+            'tool_results' => [],
+            'finish_reason' => 'tool_calls',
+        ]],
     ]);
 
     $history = testMessageHistory()->for('conv-1');

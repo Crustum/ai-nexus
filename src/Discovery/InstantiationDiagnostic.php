@@ -5,8 +5,10 @@ namespace Crustum\AiNexus\Discovery;
 
 use Psr\Container\ContainerInterface;
 use ReflectionClass;
+use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
+use ReflectionType;
 use Throwable;
 
 /**
@@ -43,7 +45,7 @@ class InstantiationDiagnostic
             return [];
         }
 
-        if ($constructor === null) {
+        if (!$constructor instanceof ReflectionMethod) {
             return [];
         }
 
@@ -81,7 +83,7 @@ class InstantiationDiagnostic
         $type = $parameter->getType();
 
         if (!$type instanceof ReflectionNamedType) {
-            return $type === null ? 'untyped' : 'unsupported_type';
+            return $type instanceof ReflectionType ? 'unsupported_type' : 'untyped';
         }
 
         if ($type->isBuiltin()) {

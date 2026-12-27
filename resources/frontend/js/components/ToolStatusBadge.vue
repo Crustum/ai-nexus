@@ -14,13 +14,17 @@ const props = defineProps({
 
 const icons = {
     pending: 'clock',
+    paused: 'pause',
     success: 'checkCircle',
+    denied: 'slashCircle',
     error: 'alert',
 };
 
 const badgeClass = {
     pending: 'badge-warning tool-status-pending',
+    paused: 'badge-warning tool-status-paused',
     success: 'badge-success tool-status-success',
+    denied: 'badge-secondary tool-status-denied',
     error: 'badge-danger tool-status-error',
 };
 
@@ -59,12 +63,22 @@ function providerTitle() {
     background: transparent;
 }
 
+.tool-status-paused {
+    border-color: currentColor;
+    background: transparent;
+}
+
 .tool-status-success {
     border-color: currentColor;
     background: transparent;
 }
 
 .tool-status-error {
+    border-color: currentColor;
+    background: transparent;
+}
+
+.tool-status-denied {
     border-color: currentColor;
     background: transparent;
 }

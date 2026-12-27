@@ -57,15 +57,16 @@ class ConversationQuery
         $page = max(1, (int)($filters['page'] ?? 1));
         $direction = ($filters['sort'] ?? 'newest') === 'oldest' ? 'asc' : 'desc';
 
-        $alias = $this->conversations->getAlias();
-
         $query = $this->conversations->find();
         $this->applyFilters($query, $filters);
 
         $total = (clone $query)->count();
 
         $rows = $query
-            ->orderBy([$alias . '.updated_at' => $direction, $alias . '.id' => $direction])
+            ->orderBy([
+                $this->conversations->aliasField('updated_at') => $direction,
+                $this->conversations->aliasField('id') => $direction,
+            ])
             ->limit($perPage)
             ->offset(($page - 1) * $perPage)
             ->all();
@@ -132,15 +133,15 @@ class ConversationQuery
      * The list payload for one conversation.
      *
      * @param \Crustum\AiNexus\Model\Entity\AiNexusConversation $conversation Conversation entity.
-     * @param array{prompt_tokens?: int, completion_tokens?: int, tool_calls?: int, has_error?: bool} $aggregates Preloaded aggregates.
+     * @param array{input_tokens?: int, output_tokens?: int, tool_calls?: int, has_error?: bool} $aggregates Preloaded aggregates.
      * @return array<string, mixed>
      */
     public function summary(AiNexusConversation $conversation, array $aggregates = []): array
     {
         $agentClass = (string)$conversation->get('agent_class');
         $slug = AgentSlug::make($agentClass);
-        $prompt = (int)($aggregates['prompt_tokens'] ?? 0);
-        $completion = (int)($aggregates['completion_tokens'] ?? 0);
+        $input = (int)($aggregates['input_tokens'] ?? 0);
+        $output = (int)($aggregates['output_tokens'] ?? 0);
         $created = $conversation->get('created_at');
         $updated = $conversation->get('updated_at');
 
@@ -153,9 +154,9 @@ class ConversationQuery
             'title' => $conversation->get('title'),
             'status' => $aggregates['has_error'] ?? false ? 'error' : 'success',
             'tool_calls' => (int)($aggregates['tool_calls'] ?? 0),
-            'prompt_tokens' => $prompt,
-            'completion_tokens' => $completion,
-            'total_tokens' => $prompt + $completion,
+            'input_tokens' => $input,
+            'output_tokens' => $output,
+            'total_tokens' => $input + $output,
             'created_at' => $created instanceof DateTime ? $created->toIso8601String() : null,
             'updated_at' => $updated instanceof DateTime ? $updated->toIso8601String() : null,
         ];
@@ -165,7 +166,7 @@ class ConversationQuery
      * Token sums, tool counts, and error flags keyed by conversation id.
      *
      * @param array<int, string> $ids Conversation ids.
-     * @return array<string, array{prompt_tokens: int, completion_tokens: int, tool_calls: int, has_error: bool}>
+     * @return array<string, array{input_tokens: int, output_tokens: int, tool_calls: int, has_error: bool}>
      */
     protected function aggregates(array $ids): array
     {
@@ -173,8 +174,8 @@ class ConversationQuery
 
         foreach ($ids as $id) {
             $aggregates[$id] = [
-                'prompt_tokens' => 0,
-                'completion_tokens' => 0,
+                'input_tokens' => 0,
+                'output_tokens' => 0,
                 'tool_calls' => 0,
                 'has_error' => false,
             ];
@@ -184,15 +185,15 @@ class ConversationQuery
             return $aggregates;
         }
 
-        $messageAlias = $this->messages->getAlias();
+        $sumsQuery = $this->messages->find();
 
-        $sums = $this->messages->find()
+        $sums = $sumsQuery
             ->select([
                 'conversation_id',
-                'prompt' => $this->messages->find()->func()->sum($messageAlias . '.prompt_tokens'),
-                'completion' => $this->messages->find()->func()->sum($messageAlias . '.completion_tokens'),
+                'input' => $sumsQuery->func()->sum($this->messages->aliasField('input_tokens')),
+                'output' => $sumsQuery->func()->sum($this->messages->aliasField('output_tokens')),
             ])
-            ->where([$messageAlias . '.conversation_id IN' => $ids])
+            ->where([$this->messages->aliasField('conversation_id') . ' IN' => $ids])
             ->groupBy('conversation_id')
             ->all();
 
@@ -200,15 +201,18 @@ class ConversationQuery
             $id = (string)$sum->get('conversation_id');
 
             if (isset($aggregates[$id])) {
-                $aggregates[$id]['prompt_tokens'] = (int)$sum->get('prompt');
-                $aggregates[$id]['completion_tokens'] = (int)$sum->get('completion');
+                $aggregates[$id]['input_tokens'] = (int)$sum->get('input');
+                $aggregates[$id]['output_tokens'] = (int)$sum->get('output');
             }
         }
 
         $errors = $this->messages->find()
             ->select(['conversation_id'])
             ->distinct()
-            ->where([$messageAlias . '.conversation_id IN' => $ids, $messageAlias . '.role' => 'error'])
+            ->where([
+                $this->messages->aliasField('conversation_id') . ' IN' => $ids,
+                $this->messages->aliasField('role') => 'error',
+            ])
             ->all();
 
         foreach ($errors as $error) {
@@ -219,11 +223,11 @@ class ConversationQuery
             }
         }
 
-        $invocationAlias = $this->toolInvocations->getAlias();
+        $countsQuery = $this->toolInvocations->find();
 
-        $counts = $this->toolInvocations->find()
-            ->select(['conversation_id', 'total' => $this->toolInvocations->find()->func()->count('*')])
-            ->where([$invocationAlias . '.conversation_id IN' => $ids])
+        $counts = $countsQuery
+            ->select(['conversation_id', 'total' => $countsQuery->func()->count('*')])
+            ->where([$this->toolInvocations->aliasField('conversation_id') . ' IN' => $ids])
             ->groupBy('conversation_id')
             ->all();
 
@@ -245,13 +249,12 @@ class ConversationQuery
      */
     protected function toolNames(): array
     {
-        $alias = $this->toolInvocations->getAlias();
         $names = [];
 
         $rows = $this->toolInvocations->find()
             ->select(['name'])
             ->distinct()
-            ->orderBy([$alias . '.name' => 'asc'])
+            ->orderBy([$this->toolInvocations->aliasField('name') => 'asc'])
             ->all();
 
         foreach ($rows as $row) {
@@ -270,15 +273,13 @@ class ConversationQuery
      */
     protected function applyFilters(SelectQuery $query, array $filters): void
     {
-        $alias = $this->conversations->getAlias();
-
         $search = $filters['search'] ?? null;
 
         if (is_string($search) && $search !== '') {
             $like = '%' . $search . '%';
 
             $query->where(fn(QueryExpression $exp): QueryExpression => $exp->or([
-                $this->conversations->getAlias() . '.title LIKE' => $like,
+                $this->conversations->aliasField('title') . ' LIKE' => $like,
                 $exp->exists($this->messagesLike($like)),
             ]));
         }
@@ -286,7 +287,7 @@ class ConversationQuery
         $agents = $filters['agents'] ?? null;
 
         if (!in_array($agents, [null, [], ''], true)) {
-            $query->where([$alias . '.agent_class IN' => $this->classesFor((array)$agents)]);
+            $query->where([$this->conversations->aliasField('agent_class') . ' IN' => $this->classesFor((array)$agents)]);
         }
 
         $status = $filters['status'] ?? null;
@@ -300,14 +301,11 @@ class ConversationQuery
         $tools = $filters['tools'] ?? null;
 
         if (!in_array($tools, [null, [], ''], true)) {
-            $invocationAlias = $this->toolInvocations->getAlias();
-
             $exists = $this->toolInvocations->find()
-                ->select([$invocationAlias . '.conversation_id'])
-                ->where([
-                    $invocationAlias . '.conversation_id = ' . $alias . '.id',
-                    $invocationAlias . '.name IN' => (array)$tools,
-                ]);
+                ->select([$this->toolInvocations->aliasField('conversation_id')])
+                ->where(fn(QueryExpression $exp): QueryExpression => $exp
+                    ->equalFields($this->toolInvocations->aliasField('conversation_id'), $this->conversations->aliasField('id'))
+                    ->in($this->toolInvocations->aliasField('name'), (array)$tools));
 
             $query->where(fn(QueryExpression $exp): QueryExpression => $exp->exists($exists));
         }
@@ -315,13 +313,13 @@ class ConversationQuery
         $from = $filters['from'] ?? null;
 
         if (is_string($from) && $from !== '') {
-            $query->where([$alias . '.updated_at >=' => $this->dayStart($from)]);
+            $query->where([$this->conversations->aliasField('updated_at') . ' >=' => $this->dayStart($from)]);
         }
 
         $to = $filters['to'] ?? null;
 
         if (is_string($to) && $to !== '') {
-            $query->where([$alias . '.updated_at <=' => $this->dayEnd($to)]);
+            $query->where([$this->conversations->aliasField('updated_at') . ' <=' => $this->dayEnd($to)]);
         }
     }
 
@@ -333,14 +331,11 @@ class ConversationQuery
      */
     protected function messagesLike(string $like): SelectQuery
     {
-        $alias = $this->messages->getAlias();
-
         return $this->messages->find()
-            ->select([$alias . '.conversation_id'])
-            ->where([
-                $alias . '.conversation_id = ' . $this->conversations->getAlias() . '.id',
-                $alias . '.content LIKE' => $like,
-            ]);
+            ->select([$this->messages->aliasField('conversation_id')])
+            ->where(fn(QueryExpression $exp): QueryExpression => $exp
+                ->equalFields($this->messages->aliasField('conversation_id'), $this->conversations->aliasField('id'))
+                ->like($this->messages->aliasField('content'), $like));
     }
 
     /**
@@ -350,14 +345,11 @@ class ConversationQuery
      */
     protected function errorMessages(): SelectQuery
     {
-        $alias = $this->messages->getAlias();
-
         return $this->messages->find()
-            ->select([$alias . '.conversation_id'])
-            ->where([
-                $alias . '.conversation_id = ' . $this->conversations->getAlias() . '.id',
-                $alias . '.role' => 'error',
-            ]);
+            ->select([$this->messages->aliasField('conversation_id')])
+            ->where(fn(QueryExpression $exp): QueryExpression => $exp
+                ->equalFields($this->messages->aliasField('conversation_id'), $this->conversations->aliasField('id'))
+                ->eq($this->messages->aliasField('role'), 'error'));
     }
 
     /**

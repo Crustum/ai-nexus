@@ -60,9 +60,9 @@ class ProviderToolRecorder
      *
      * @param \Crustum\Ai\Streaming\Event\ProviderToolEvent $event Provider tool event.
      * @param string $invocationId Run invocation id.
-     * @return void
+     * @return \Crustum\AiNexus\Model\Entity\AiNexusToolInvocation
      */
-    public function record(ProviderToolEvent $event, string $invocationId): void
+    public function record(ProviderToolEvent $event, string $invocationId): AiNexusToolInvocation
     {
         $row = $this->existingRow($event, $invocationId);
         $status = $this->normalizeStatus($event->status);
@@ -90,22 +90,28 @@ class ProviderToolRecorder
             $row->patch($attributes);
             $this->toolInvocations->saveOrFail($row);
 
-            return;
+            return $row;
         }
 
         $created = $this->toolInvocations->newEntity([
             'conversation_id' => $this->conversationId,
             'invocation_id' => $invocationId,
-            'tool_invocation_id' => $event->itemId,
+            'tool_call_id' => $event->itemId,
+            'provider' => $event->provider,
             'type' => 'provider_tool',
             'name' => $this->name($event),
             'arguments' => $event->data,
             'started_at' => DateTime::now(),
             ...$attributes,
         ]);
+        // Same-millisecond Uuid::v7 values order by random bits, not creation
+        // order: keep provider tool rows time-distinct like recorder rows.
+        usleep(1000);
         $created->set('id', Uuid::v7());
 
         $this->toolInvocations->saveOrFail($created);
+
+        return $created;
     }
 
     /**
@@ -187,9 +193,11 @@ class ProviderToolRecorder
 
         return $this->toolInvocations->find()
             ->where([
+                'conversation_id' => $this->conversationId,
                 'invocation_id' => $invocationId,
+                'provider' => $event->provider,
                 'type' => 'provider_tool',
-                'tool_invocation_id' => $event->itemId,
+                'tool_call_id' => $event->itemId,
             ])
             ->first();
     }

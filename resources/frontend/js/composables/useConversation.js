@@ -1,17 +1,21 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
-import { deleteConversation, getConversation } from '../services/api';
+import { deleteConversation, getAttachmentFile, getConversation } from '../services/api';
 import { streamChat } from './useChatStream';
 import {
+    addSources,
     appendText,
     applyProviderTool,
+    completeTurn,
     dropPendingAssistant,
     failPendingTools,
     openAssistant,
     openReasoning,
+    pendingApproval,
     pendingAssistant,
     replay,
     settleTurn,
     stopStreaming,
+    toolEntryId,
     totalsOf,
     updateLastAssistant,
     updateTool,
@@ -19,6 +23,8 @@ import {
 
 export function useConversation(slugRef, conversationIdRef) {
     const entries = ref([]);
+    const approval = ref(null);
+    const approvalError = ref(null);
     const sending = ref(false);
     const loading = ref(false);
     const totals = ref({ prompt: 0, completion: 0 });
@@ -36,6 +42,8 @@ export function useConversation(slugRef, conversationIdRef) {
     function reset() {
         abort?.abort();
         entries.value = [];
+        approval.value = null;
+        approvalError.value = null;
         loaded = null;
         provider = null;
         syncTotals();
@@ -49,6 +57,8 @@ export function useConversation(slugRef, conversationIdRef) {
         }
 
         entries.value = [];
+        approval.value = null;
+        approvalError.value = null;
         loaded = null;
         syncTotals();
     }
@@ -57,7 +67,10 @@ export function useConversation(slugRef, conversationIdRef) {
         loadAbort?.abort();
 
         if (!id) {
+            abort?.abort();
             entries.value = [];
+            approval.value = null;
+            approvalError.value = null;
             loaded = null;
             syncTotals();
 
@@ -67,6 +80,8 @@ export function useConversation(slugRef, conversationIdRef) {
         if (loaded === id) {
             return;
         }
+
+        abort?.abort();
 
         const token = ++loadToken;
         const controller = new AbortController();
@@ -83,6 +98,7 @@ export function useConversation(slugRef, conversationIdRef) {
 
             loaded = conversation.id;
             entries.value = replay(conversation);
+            approval.value = pendingApproval(conversation);
             syncTotals();
         } catch {
         } finally {
@@ -97,7 +113,7 @@ export function useConversation(slugRef, conversationIdRef) {
         const files = options.files ?? [];
         const conversationId = conversationIdRef.value;
 
-        if (!slug || sending.value || (message.trim() === '' && files.length === 0)) {
+        if (!slug || loading.value || sending.value || abort || (!options.approval && (approval.value || (message.trim() === '' && files.length === 0)))) {
             return;
         }
 
@@ -105,25 +121,35 @@ export function useConversation(slugRef, conversationIdRef) {
 
         abort = controller;
         sending.value = true;
+        approvalError.value = null;
 
-        const turnId = `turn-${Date.now()}`;
+        const turnId = options.approval?.messageId ?? `turn-${Date.now()}`;
 
-        entries.value = [
-            ...entries.value,
-            {
-                kind: 'user',
-                id: `${turnId}-user`,
-                content: message,
-                attachments: files.map((file) => ({ type: file.type, name: file.name, url: URL.createObjectURL(file) })),
-            },
-            pendingAssistant(turnId),
-        ];
+        if (options.approval) {
+            approval.value = approval.value ? { ...approval.value, state: 'running' } : null;
+            entries.value = entries.value.map((entry) =>
+                entry.kind === 'tool' && entry.turnId === turnId && entry.toolCallId && options.approval.decisions[entry.toolCallId] === 'approve'
+                    ? { ...entry, status: 'pending' } : entry,
+            );
+        } else {
+            entries.value = [
+                ...entries.value,
+                {
+                    kind: 'user',
+                    id: `${turnId}-user`,
+                    content: message,
+                    attachments: files.map((file) => ({ type: file.type, name: file.name, url: URL.createObjectURL(file) })),
+                },
+                pendingAssistant(turnId),
+            ];
+        }
+
         syncTotals();
 
         try {
             await streamChat(
                 slug,
-                { message, conversation_id: conversationId, model: options.model, files },
+                { message, conversation_id: conversationId, model: options.model, files, approval: options.approval },
                 {
                     onConversation: (id) => {
                         loaded = id;
@@ -143,27 +169,37 @@ export function useConversation(slugRef, conversationIdRef) {
                         entries.value = [
                             ...dropPendingAssistant(entries.value, turnId),
                             {
-                                kind: 'tool', id: toolCallId, type: 'tool', name, provider: null,
+                                kind: 'tool', id: `${turnId}:${toolCallId}`, turnId, toolCallId, type: 'tool', name, provider: null,
                                 arguments: input, result: null, status: 'pending',
                                 providerStatus: null, error: null, durationMs: null,
                             },
                         ];
                     },
                     onToolOutput: (toolCallId, output) => {
-                        entries.value = updateTool(dropPendingAssistant(entries.value, turnId), toolCallId, (entry) => ({
+                        entries.value = updateTool(dropPendingAssistant(entries.value, turnId), toolEntryId(entries.value, turnId, toolCallId), (entry) => ({
                             ...entry, status: 'success', result: output,
                         }));
                     },
                     onToolError: (toolCallId, errorText) => {
-                        entries.value = updateTool(dropPendingAssistant(entries.value, turnId), toolCallId, (entry) => ({
+                        entries.value = updateTool(dropPendingAssistant(entries.value, turnId), toolEntryId(entries.value, turnId, toolCallId), (entry) => ({
                             ...entry, status: 'error', error: errorText,
+                        }));
+                    },
+                    onToolDenied: (toolCallId) => {
+                        entries.value = updateTool(entries.value, toolEntryId(entries.value, turnId, toolCallId), (entry) => ({
+                            ...entry, status: 'denied',
+                        }));
+                    },
+                    onApproval: (toolCallId) => {
+                        entries.value = updateTool(entries.value, toolEntryId(entries.value, turnId, toolCallId), (entry) => ({
+                            ...entry, status: 'paused',
                         }));
                     },
                     onProvider: (name) => {
                         provider = name;
                     },
                     onProviderTool: (event) => {
-                        entries.value = applyProviderTool(dropPendingAssistant(entries.value, turnId), event, provider);
+                        entries.value = applyProviderTool(dropPendingAssistant(entries.value, turnId), event, event.provider ?? provider, turnId);
                     },
                     onReasoningStart: () => {
                         entries.value = openReasoning(entries.value, turnId);
@@ -184,8 +220,9 @@ export function useConversation(slugRef, conversationIdRef) {
                             { kind: 'notice', id: `${turnId}-notice-${entries.value.length}`, message: notice },
                         ];
                     },
-                    onSource: () => {},
-                    onApproval: () => {},
+                    onSource: (source) => {
+                        entries.value = addSources(entries.value, turnId, [source]);
+                    },
                     onPart: () => {},
                     onError: (chatError) => {
                         entries.value = [
@@ -198,15 +235,29 @@ export function useConversation(slugRef, conversationIdRef) {
                             },
                         ];
                     },
-                    onFinish: (assistantMessageId, usage, durationMs) => {
-                        entries.value = settleTurn(entries.value, turnId, assistantMessageId, usage, durationMs);
+                    onFinish: (assistantMessageId, usage, durationMs, turn) => {
+                        approval.value = turn?.message?.approval
+                            ? { ...turn.message.approval, messageId: turn.message.id }
+                            : null;
+                        entries.value = turn
+                            ? completeTurn(entries.value, turnId, turn, Boolean(options.approval))
+                            : settleTurn(entries.value, turnId, assistantMessageId, usage, durationMs);
                         syncTotals();
                     },
                 },
                 controller.signal,
             );
         } catch (cause) {
-            if (!controller.signal.aborted) {
+            if (!controller.signal.aborted && options.approval && conversationId) {
+                approvalError.value = cause instanceof Error ? cause.message : 'The approval request failed.';
+
+                const saved = await getConversation(conversationId, controller.signal).catch(() => null);
+
+                if (saved) {
+                    entries.value = replay(saved);
+                    approval.value = pendingApproval(saved);
+                }
+            } else if (!controller.signal.aborted) {
                 entries.value = [
                     ...dropPendingAssistant(entries.value, turnId),
                     {
@@ -226,11 +277,61 @@ export function useConversation(slugRef, conversationIdRef) {
         }
     }
 
+    async function retry(errorId, onConversation, model) {
+        const index = entries.value.findIndex((entry) => entry.id === errorId);
+        const user = entries.value.slice(0, Math.max(index, 0)).reverse().find((entry) => entry.kind === 'user');
+
+        if (!slugRef.value || !user || loading.value || sending.value || abort || approval.value) {
+            return;
+        }
+
+        // Starting over or switching agents/conversations cancels the download instead of sending to the new thread.
+        const controller = new AbortController();
+
+        abort = controller;
+        sending.value = true;
+
+        let files;
+
+        try {
+            files = await Promise.all((user.attachments ?? []).map((attachment) => getAttachmentFile(attachment, controller.signal)));
+        } catch (cause) {
+            if (controller.signal.aborted) {
+                return;
+            }
+
+            const at = entries.value.findIndex((entry) => entry.id === errorId);
+            const entry = {
+                kind: 'error',
+                id: `${errorId}-retry-${entries.value.length}`,
+                message: cause instanceof Error ? cause.message : 'Could not load the attachments to retry.',
+                exceptionClass: null,
+                stackTrace: null,
+                responseStatus: null,
+                responseBody: null,
+                recoverable: false,
+            };
+
+            entries.value = at < 0
+                ? [...entries.value, entry]
+                : [...entries.value.slice(0, at + 1), entry, ...entries.value.slice(at + 1)];
+
+            return;
+        } finally {
+            sending.value = false;
+            abort = null;
+        }
+
+        await send(user.content, onConversation, { files, model });
+    }
+
     watch(() => slugRef.value, () => {
         abort?.abort();
         loadAbort?.abort();
         loadToken += 1;
         entries.value = [];
+        approval.value = null;
+        approvalError.value = null;
         loaded = null;
         provider = null;
         syncTotals();
@@ -249,5 +350,5 @@ export function useConversation(slugRef, conversationIdRef) {
         loadAbort?.abort();
     });
 
-    return { entries, sending, loading, send, reset, clear, totals };
+    return { entries, approval, approvalError, sending, loading, send, retry, reset, clear, totals };
 }

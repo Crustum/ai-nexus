@@ -7,6 +7,8 @@ use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
 use Cake\Routing\Router;
 use Cake\Validation\Validator;
+use Crustum\AiNexus\Chat\ConversationPresenter;
+use Crustum\AiNexus\Chat\StepPresenter;
 use Crustum\AiNexus\Discovery\AgentSlug;
 use Crustum\AiNexus\Discovery\DiscoveredAgent;
 use Crustum\AiNexus\Model\Entity\AiNexusConversation;
@@ -65,25 +67,34 @@ class ConversationsController extends AiNexusController
             ->all()
             ->toList();
 
-        $promptTokens = 0;
-        $completionTokens = 0;
-        $payloadMessages = [];
+        $inputTokens = 0;
+        $outputTokens = 0;
 
         foreach ($rows as $row) {
-            $promptTokens += (int)$row->get('prompt_tokens');
-            $completionTokens += (int)$row->get('completion_tokens');
-            $payloadMessages[] = $this->messagePayload($row);
+            $inputTokens += (int)$row->get('input_tokens');
+            $outputTokens += (int)$row->get('output_tokens');
         }
+
+        $presenter = new ConversationPresenter($invocations, new StepPresenter());
 
         $toolRows = $invocations->find()
             ->where(['conversation_id' => $id])
-            ->orderBy(['started_at' => 'ASC', 'id' => 'ASC'])
+            ->orderBy(['id' => 'ASC'])
             ->all();
 
         $payloadTools = [];
 
         foreach ($toolRows as $toolRow) {
-            $payloadTools[] = $this->toolInvocationPayload($toolRow);
+            $payloadTools[] = $presenter->tool($toolRow);
+        }
+
+        $payloadMessages = [];
+
+        foreach ($rows as $row) {
+            $payloadMessages[] = $presenter->message(
+                $row,
+                array_values(array_filter($payloadTools, static fn(array $tool): bool => ($tool['message_id'] ?? null) === $row->get('id'))),
+            );
         }
 
         return $this->json([
@@ -94,9 +105,9 @@ class ConversationsController extends AiNexusController
             'title' => $conversation->get('title'),
             'created_at' => $this->iso($conversation->get('created_at')),
             'totals' => [
-                'prompt_tokens' => $promptTokens,
-                'completion_tokens' => $completionTokens,
-                'total_tokens' => $promptTokens + $completionTokens,
+                'input_tokens' => $inputTokens,
+                'output_tokens' => $outputTokens,
+                'total_tokens' => $inputTokens + $outputTokens,
             ],
             'tool_invocations' => $payloadTools,
             'messages' => $payloadMessages,
@@ -307,7 +318,7 @@ class ConversationsController extends AiNexusController
      * ISO-8601 form of a stored moment, if one is set.
      *
      * @param mixed $value Stored value.
-     * @return string|null
+     * @return ?string
      */
     protected function iso(mixed $value): ?string
     {

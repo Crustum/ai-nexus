@@ -10,18 +10,76 @@ declare(strict_types=1);
 */
 
 use Cake\Core\Configure;
+use Crustum\Ai\Gateway\StepResponse;
+use Crustum\Ai\Responses\Data\FinishReason;
 use Crustum\Ai\Responses\Data\Meta;
 use Crustum\Ai\Responses\Data\TextUsage;
 use Crustum\Ai\Responses\Data\ToolCall;
+use Crustum\Ai\Responses\Data\ToolResult;
 use Crustum\Ai\Responses\TextResponse;
+use Crustum\AiNexus\Test\Fixtures\ApprovalResumeAgent;
+use Crustum\AiNexus\Test\Fixtures\ApprovalSearchTool;
+use Crustum\AiNexus\Test\Fixtures\InterruptedAnswerAgent;
+use Crustum\AiNexus\Test\Fixtures\StepSequenceAgent;
+use Crustum\AiNexus\Test\Fixtures\StringableResultTool;
+use Crustum\AiNexus\Test\Fixtures\StructuredFailoverAgent;
+use Laminas\Diactoros\UploadedFile;
 use TestApp\Ai\Agents\ExtractorAgent;
 use TestApp\Ai\Agents\FlakyToolAgent;
 use TestApp\Ai\Agents\SlowToolAgent;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
+use TestApp\Ai\Tools\BrokenLedgerTool;
 
 beforeEach(function (): void {
     useTestAppAgents();
+});
+
+it('continues from the visible partial answer after reopening a failed turn', function (): void {
+    fakeChatAgent(SupportAgent::class);
+    shareInstance(SupportAgent::class, new InterruptedAnswerAgent());
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+        $page->type('@composer-input', 'Find a hoodie')->click('Send')
+            ->assertSee('The hoodie stock is')
+            ->assertSee('Answer interrupted');
+        $page->refresh()->assertSee('The hoodie stock is');
+        $page->type('@composer-input', 'Continue')->click('Send')
+            ->assertSee('Continuing: The hoodie stock is')
+            ->assertNoJavaScriptErrors();
+    } finally {
+        restoreShared(SupportAgent::class);
+    }
+});
+
+it('keeps successful tool cards truthful across structured provider failover', function (): void {
+    fakeChatAgent(StructuredFailoverAgent::class, StructuredFailoverAgent::responses());
+    shareInstance(ExtractorAgent::class, new StructuredFailoverAgent());
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.extractor-agent');
+        $page->type('@composer-input', 'Find Ada')->click('Send')
+            ->assertSee('Failed over from openai')
+            ->assertSee('Ada')
+            ->assertCount('@tool-card', 2)
+            ->assertCount('[data-testid="tool-card"][data-tool-status="success"]', 2)
+            ->click('[aria-label="SearchProductsTool tool call"] >> nth=0')
+            ->assertSeeIn('@tool-result', 'Sony WH-1000')
+            ->assertSeeIn('[data-testid="tool-card"] >> nth=0', 'ms')
+            ->assertNoJavaScriptErrors();
+        $page->refresh()
+            ->assertPresent('@tool-card')
+            ->assertCount('@tool-card', 2)
+            ->assertCount('[data-testid="tool-card"][data-tool-status="success"]', 2)
+            ->assertSee('Failed over from openai')
+            ->assertSee('Ada')
+            ->click('[aria-label="SearchProductsTool tool call"] >> nth=0')
+            ->assertSeeIn('@tool-result', 'Sony WH-1000')
+            ->assertSeeIn('[data-testid="tool-card"] >> nth=0', 'ms');
+    } finally {
+        restoreShared(ExtractorAgent::class);
+    }
 });
 
 it('shows the hero state before the first message', function (): void {
@@ -152,8 +210,8 @@ it('shows per-message and conversation token counts', function (): void {
 
     $page->type('@composer-input', 'Count my tokens')->click('Send');
 
-    $page->assertSeeIn('@message-meta', 'Prompt: 142')
-        ->assertSeeIn('@message-meta', 'Completion: 89')
+    $page->assertSeeIn('@message-meta', 'Input: 142')
+        ->assertSeeIn('@message-meta', 'Output: 89')
         ->assertSeeIn('@message-meta', 'Total: 231')
         ->assertSeeIn('@conversation-tokens', 'Total 231');
 });
@@ -196,9 +254,178 @@ it('keeps answering a stateless agent across turns', function (): void {
     $page->assertSeeIn('@chat-thread', 'Sunny again tomorrow.');
 });
 
+/**
+ * Build a small uploaded image named sky.png for attachment seeding.
+ *
+ * @return \Laminas\Diactoros\UploadedFile
+ */
+function skyUpload(): UploadedFile
+{
+    $path = tempnam(sys_get_temp_dir(), 'ai-nexus-upload-');
+    file_put_contents($path, 'fake-png-bytes');
+
+    return new UploadedFile($path, strlen('fake-png-bytes'), UPLOAD_ERR_OK, 'sky.png', 'image/png');
+}
+
+it('sends the failed message again from the error card', function (): void {
+    $calls = 0;
+    fakeChatAgent(FlakyToolAgent::class, function () use (&$calls): string {
+        return $calls++ === 0 ? throw new RuntimeException('Ledger service unavailable') : 'Entry 42 is settled.';
+    });
+
+    $page = visit('/ai_nexus/playground/test-app.ai.agents.flaky-tool-agent');
+    $page->type('@composer-input', 'Look up entry 42')->click('Send');
+    $page->assertPresent('@error-card')->click('[aria-label="Retry"]');
+
+    $page->assertSeeIn('@message-assistant', 'Entry 42 is settled.')
+        ->assertCount('@message-user', 2)
+        ->assertNoJavaScriptErrors();
+});
+
+it('cancels a retry still loading its attachment when a new conversation starts', function (): void {
+    fakeChatAgent(SupportAgent::class, fn(): string => throw new RuntimeException('Provider unavailable.'));
+    $parts = sendMessage('test-app.ai.agents.support-agent', 'What is in this picture?', null, ['attachments' => [skyUpload()]]);
+
+    $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent?c=' . chatConversationId($parts));
+    $page->assertPresent('@error-card');
+    // Hold the attachment download long enough to leave mid-retry.
+    $page->script(<<<'JS'
+        (() => {
+            const originalFetch = window.fetch;
+            window.fetch = (url, options) => {
+                if (!String(url).includes('/api/attachments/')) return originalFetch(url, options);
+                return new Promise((resolve) => setTimeout(resolve, 1000)).then(() => originalFetch(url, options));
+            };
+        })()
+    JS);
+
+    $page->click('[aria-label="Retry"]');
+    $page->click('[aria-label="Conversation actions"]');
+    $page->click('New conversation');
+    $page->wait(2);
+
+    $page->assertPresent('@chat-empty')->assertNoJavaScriptErrors();
+    expect($page->script('location.search'))->toBe('')
+        ->and(chatTables()[1]->find()->where(['role' => 'user'])->count())->toBe(1);
+});
+
+it('cancels a retry still loading its attachment when switching saved conversations', function (): void {
+    fakeChatAgent(SupportAgent::class, fn(string $prompt): string => str_contains($prompt, 'picture')
+        ? throw new RuntimeException('Provider unavailable.')
+        : 'Saved answer.');
+
+    $failed = sendMessage('test-app.ai.agents.support-agent', 'What is in this picture?', null, ['attachments' => [skyUpload()]]);
+    $failedId = chatConversationId($failed);
+    $otherId = chatConversationId(sendMessage('test-app.ai.agents.support-agent', 'Check order 99'));
+
+    $page = visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$failedId}");
+    $page->assertPresent('@error-card')->assertSeeIn('@sidebar-conversations', 'Check order 99');
+    $page->script(<<<'JS'
+        (() => {
+            const originalFetch = window.fetch;
+            window.fetch = (url, options) => {
+                if (!String(url).includes('/api/attachments/')) return originalFetch(url, options);
+                return new Promise((resolve) => setTimeout(resolve, 1000)).then(() => originalFetch(url, options));
+            };
+        })()
+    JS);
+
+    $page->click('[aria-label="Retry"]');
+    $page->click("a[href$=\"?c={$otherId}\"]");
+    $page->wait(2);
+
+    $page->assertSeeIn('@message-assistant', 'Saved answer.')
+        ->assertMissing('@error-card')
+        ->assertNoJavaScriptErrors();
+    expect($page->script('location.search'))->toBe("?c={$otherId}")
+        ->and(chatTables()[1]->find()->where(['conversation_id' => $failedId, 'role' => 'user'])->count())->toBe(1);
+});
+
+it('disables the composer while a retry is loading its attachment', function (): void {
+    fakeChatAgent(SupportAgent::class, fn(): string => throw new RuntimeException('Provider unavailable.'));
+    $parts = sendMessage('test-app.ai.agents.support-agent', 'What is in this picture?', null, ['attachments' => [skyUpload()]]);
+
+    $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent?c=' . chatConversationId($parts));
+    $page->assertPresent('@error-card');
+    // Keep the attachment download open so the composer can be checked while it runs.
+    $page->script(<<<'JS'
+        (() => {
+            const originalFetch = window.fetch;
+            window.fetch = (url, options) => {
+                if (!String(url).includes('/api/attachments/')) return originalFetch(url, options);
+                return new Promise(() => {});
+            };
+        })()
+    JS);
+
+    $page->click('[aria-label="Retry"]');
+    $page->type('@composer-input', 'Draft message');
+
+    expect($page->script("document.querySelector('[aria-label=\"Send message\"]').disabled"))->toBeTrue();
+    $page->keys('@composer-input', 'Enter');
+    expect($page->script("document.querySelector('[data-testid=composer-input]').value"))->toBe('Draft message');
+    $page->assertNoJavaScriptErrors();
+});
+
+it('keeps an attachment download error next to the original message', function (): void {
+    fakeChatAgent(SupportAgent::class, fn(string $prompt): string => str_contains($prompt, 'picture')
+        ? throw new RuntimeException('Provider unavailable.')
+        : 'Follow-up answer.');
+
+    $first = sendMessage('test-app.ai.agents.support-agent', 'What is in this picture?', null, ['attachments' => [skyUpload()]]);
+    $conversationId = chatConversationId($first);
+    sendMessage('test-app.ai.agents.support-agent', 'Follow-up question', $conversationId);
+
+    $page = visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$conversationId}");
+    $page->assertPresent('@error-card')->assertSeeIn('@message-assistant', 'Follow-up answer.');
+
+    // Fail the first attachment load, then let the retry from that error card succeed.
+    $page->script(<<<'JS'
+        (() => {
+            const originalFetch = window.fetch;
+            let attachmentCalls = 0;
+            window.fetch = (url, options) => {
+                if (String(url).includes('/api/attachments/')) {
+                    if (attachmentCalls++ === 0) {
+                        return Promise.resolve(new Response(null, { status: 500 }));
+                    }
+
+                    return originalFetch(url, options);
+                }
+
+                if (String(url).includes('/api/chat/')) {
+                    const body = options?.body instanceof FormData
+                        ? { message: options.body.get('message'), files: options.body.getAll('attachments[]').map((file) => file.name) }
+                        : JSON.parse(options?.body ?? '{}');
+                    window.retried = body;
+
+                    return Promise.resolve(new Response(
+                        'data: {"type":"text-delta","id":"one","delta":"Retried picture."}\n\ndata: {"type":"data-ai-nexus-end","data":{}}\n\ndata: [DONE]\n\n',
+                        { headers: { 'Content-Type': 'text/event-stream' } },
+                    ));
+                }
+
+                return originalFetch(url, options);
+            };
+        })()
+    JS);
+
+    $page->click('[aria-label="Retry"]');
+    $page->assertCount('@error-card', 2)
+        ->assertSeeIn('[data-testid=error-card] >> nth=1', 'Could not load the attachment "sky.png" to retry (500).');
+
+    $page->click('[data-testid=error-card] >> nth=1 >> [aria-label="Retry"]');
+    $page->assertSeeIn('[data-testid=message-assistant] >> nth=1', 'Retried picture.')
+        ->assertNoJavaScriptErrors();
+    expect($page->script('window.retried'))->toBe([
+        'message' => 'What is in this picture?',
+        'files' => ['sky.png'],
+    ]);
+});
+
 it('explains a failure inline and keeps the playground usable', function (): void {
     fakeChatAgent(FlakyToolAgent::class, [
-        new ToolCall(id: 'call_1', name: 'BrokenLedgerTool', arguments: ['entry' => '42']),
+        fn(): never => throw new RuntimeException('Ledger service unavailable'),
     ]);
 
     $page = visit('/ai_nexus/playground/test-app.ai.agents.flaky-tool-agent');
@@ -219,7 +446,7 @@ it('explains a failure inline and keeps the playground usable', function (): voi
     $page->click('[data-testid="error-card"] .collapsible-trigger');
 
     $page->assertPresent('@stack-trace')
-        ->assertSeeIn('@stack-trace', 'BrokenLedgerTool')
+        ->assertSeeIn('@stack-trace', 'ChatTest.php')
         ->assertNoJavaScriptErrors();
 });
 
@@ -267,9 +494,10 @@ it('renders a tool card and its answer in the order they happened', function ():
 
 it('says so when the runtime cannot stream', function (): void {
     // The driver runs CakePHP in-process on the CLI SAPI, so this harness is
-    // itself a non-streaming runtime. That makes the notice always visible
-    // here, which is exactly the state a developer on such a runtime sees,
-    // and it is the truth: nothing on this page will arrive incrementally.
+    // itself a non-streaming runtime because the test harness buffers responses.
+    // That makes the notice always visible here, which is exactly the state a
+    // developer on such a runtime sees, and it is the truth: nothing on this
+    // page will arrive incrementally.
     $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
 
     $page->assertPresent('@streaming-notice')
@@ -306,19 +534,29 @@ it('resolves a slow tool without leaving the card behind', function (): void {
         ->assertNoJavaScriptErrors();
 });
 
-it('marks a failed tool on the card and explains it below', function (): void {
+it('keeps a developer tool failure visible after reopening the conversation', function (): void {
     fakeChatAgent(FlakyToolAgent::class, [
         new ToolCall(id: 'call_1', name: 'BrokenLedgerTool', arguments: ['entry' => '42']),
+        'The ledger is unavailable.',
     ]);
 
     $page = visit('/ai_nexus/playground/test-app.ai.agents.flaky-tool-agent');
 
     $page->type('@composer-input', 'Look up entry 42')->click('Send');
 
-    // The card says which tool; the error card says what went wrong.
-    $page->assertSeeIn('@tool-status', 'error')
-        ->assertSeeIn('@error-card', 'Ledger service unavailable')
+    $page->assertPresent('[data-tool-status=error]')
+        ->click('[aria-label="BrokenLedgerTool tool call"]')
+        ->assertSeeIn('@tool-card', 'Ledger service unavailable')
         ->assertNoJavaScriptErrors();
+    if (sdkRecoversToolFailures()) {
+        $page->assertSeeIn('@message-assistant', 'The ledger is unavailable.')
+            ->assertMissing('@error-card');
+    } else {
+        $page->assertSeeIn('@error-card', 'Ledger service unavailable');
+    }
+    $page->refresh()->assertPresent('[data-tool-status=error]')
+        ->click('[aria-label="BrokenLedgerTool tool call"]')
+        ->assertSeeIn('@tool-card', 'Ledger service unavailable');
 });
 
 it('restores tool cards on a refresh', function (): void {
@@ -548,3 +786,164 @@ it('renders the conversation in both themes', function (): void {
             ->assertNoJavaScriptErrors();
     }
 });
+
+it('renders one timed card for a stringable tool result', function (): void {
+    shareInstance(SupportAgent::class, (new SupportAgent())->withTools([new StringableResultTool()]));
+    fakeChatAgent(SupportAgent::class, [new ToolCall('stringable-call', 'StringableResultTool', []), 'Done.']);
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+        $page->type('@composer-input', 'Check stock')->click('Send');
+        $page->assertSee('Done.')
+            ->click('[aria-label="StringableResultTool tool call"]')
+            ->assertSeeIn('@tool-card', 'Hoodie stock: 12.')
+            ->assertSeeIn('@tool-card', 'ms');
+        expect($page->script("document.querySelectorAll('[data-testid=tool-card]').length"))->toBe(1);
+
+        $id = chatTables()[0]->find()->firstOrFail()->id;
+        $reopened = visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$id}");
+        $reopened->assertPresent('@tool-card')
+            ->click('[aria-label="StringableResultTool tool call"]')
+            ->assertSeeIn('@tool-card', 'Hoodie stock: 12.')
+            ->assertSeeIn('@tool-card', 'ms')
+            ->assertNoJavaScriptErrors();
+        expect($reopened->script("document.querySelectorAll('[data-testid=tool-card]').length"))->toBe(1);
+    } finally {
+        restoreShared(SupportAgent::class);
+    }
+});
+
+it('preserves interleaved text and tool steps after reloading the thread', function (): void {
+    fakeChatAgent(SupportAgent::class);
+    shareInstance(SupportAgent::class, new StepSequenceAgent([
+        new StepResponse('First I search hoodies.', [new ToolCall('hoodie', 'SearchProductsTool', ['query' => 'hoodie'])], FinishReason::ToolCalls, new TextUsage(100, 20, cacheReadInputTokens: 30, reasoningTokens: 5), new Meta('openai', 'test')),
+        new StepResponse('Now I search scarves.', [new ToolCall('scarf', 'SearchProductsTool', ['query' => 'scarf'])], FinishReason::ToolCalls, new TextUsage(100, 20, cacheReadInputTokens: 30, reasoningTokens: 5), new Meta('openai', 'test')),
+        new StepResponse('Both items are available.', [], FinishReason::Stop, new TextUsage(100, 20, cacheReadInputTokens: 30, reasoningTokens: 5), new Meta('openai', 'test')),
+    ]));
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+        $page->type('@composer-input', 'Find a hoodie and a scarf')->click('Send');
+        $page->assertSee('Both items are available.')->assertSeeIn('@conversation-tokens', 'Total 360');
+        expect($page->script("document.querySelectorAll('[data-testid=message-meta]').length"))->toBe(1);
+
+        $expected = ['First I search hoodies.', 'SearchProductsTool', 'Now I search scarves.', 'SearchProductsTool', 'Both items are available.'];
+        $types = <<<'JS'
+        Array.from(document.querySelectorAll('[data-testid=tool-card],[data-testid=message-assistant]'))
+            .map(el => el.dataset.testid === 'tool-card' ? 'SearchProductsTool' :
+                ['First I search hoodies.', 'Now I search scarves.', 'Both items are available.'].find(text => el.textContent.includes(text)))
+        JS;
+        expect($page->script($types))->toBe($expected);
+        $page->assertSee('First I search hoodies.')->assertSee('Now I search scarves.');
+
+        $id = chatTables()[0]->find()->firstOrFail()->id;
+        $reopened = visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$id}");
+        $reopened->assertSee('Both items are available.')
+            ->assertSee('First I search hoodies.')->assertSee('Now I search scarves.')
+            ->assertNoJavaScriptErrors();
+        expect($reopened->script($types))->toBe($expected);
+        $reopened->assertSeeIn('@message-meta', 'Input: 300')->assertSeeIn('@message-meta', 'Output: 60')
+            ->assertSeeIn('@message-meta', 'Reasoning: 15')->assertSeeIn('@conversation-tokens', 'Total 360');
+        expect($reopened->script("document.querySelectorAll('[data-testid=message-meta]').length"))->toBe(1);
+    } finally {
+        restoreShared(SupportAgent::class);
+    }
+});
+
+it('shows an approval pause without leaving the composer loading', function (): void {
+    shareInstance(SupportAgent::class, (new SupportAgent())->withTools([new ApprovalSearchTool()]));
+    fakeChatAgent(SupportAgent::class, [new ToolCall('approval', 'ApprovalSearchTool', ['query' => 'hoodie'])]);
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+        $page->type('@composer-input', 'Search')->click('Send');
+        $page->assertPresent('[data-tool-status=paused]')
+            ->assertPresent('@tool-approval')
+            ->assertMissing('@message-assistant-loading')
+            ->assertSeeIn('@tool-approval', 'Approval required');
+        $page->type('@composer-input', 'Another question');
+        expect($page->script("document.querySelector('[aria-label=\"Send message\"]').disabled"))->toBeTrue();
+        $id = chatTables()[0]->find()->firstOrFail()->id;
+        visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$id}")
+            ->assertPresent('[data-tool-status=paused]')
+            ->assertPresent('@tool-approval')
+            ->assertNoJavaScriptErrors();
+    } finally {
+        restoreShared(SupportAgent::class);
+    }
+});
+
+it('keeps usage visible when a tool-only turn stops', function (string $status): void {
+    fakeChatAgent(SupportAgent::class);
+    $tool = $status === 'paused' ? new ApprovalSearchTool() : new BrokenLedgerTool();
+    $name = (new ReflectionClass($tool))->getShortName();
+    shareInstance(SupportAgent::class, (new StepSequenceAgent([
+        new StepResponse('', [new ToolCall('counted-tool', $name, ['query' => 'hoodie', 'entry' => '42'])], FinishReason::ToolCalls, new TextUsage(100, 20), new Meta('openai', 'test')),
+    ]))->withTools([$tool]));
+
+    try {
+        $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+        $page->type('@composer-input', 'Run the tool')->click('Send');
+        $page->assertPresent('@message-meta')
+            ->assertSeeIn('@message-meta', 'Input: 100')
+            ->assertSeeIn('@message-meta', 'Output: 20')
+            ->assertSeeIn('@conversation-tokens', 'Total 120')
+            ->assertMissing('@message-assistant-loading');
+
+        $id = chatTables()[0]->find()->firstOrFail()->id;
+        visit("/ai_nexus/playground/test-app.ai.agents.support-agent?c={$id}")
+            ->assertPresent('@message-meta')
+            ->assertSeeIn('@conversation-tokens', 'Total 120');
+
+        shareInstance(SupportAgent::class, new StepSequenceAgent([
+            new StepResponse('Recovered.', [], FinishReason::Stop, new TextUsage(50, 10), new Meta('openai', 'test')),
+        ]));
+
+        if ($status === 'paused') {
+            shareInstance(SupportAgent::class, new ApprovalResumeAgent([
+                new ToolResult('counted-tool', $name, ['query' => 'hoodie', 'entry' => '42'], 'The user declined this action.', denied: true),
+            ], 'Recovered.', new TextUsage(50, 10)));
+            $page->click('Deny');
+        } else {
+            $page->type('@composer-input', 'Continue without tools')->click('Send');
+        }
+
+        $page->assertSee('Recovered.')
+            ->assertSeeIn('@conversation-tokens', 'Total 180')
+            ->assertNoJavaScriptErrors();
+    } finally {
+        restoreShared(SupportAgent::class);
+    }
+})->with(['paused', 'failed']);
+
+it('reports an incomplete transport stream instead of silently completing', function (): void {
+    $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+    $page->script(<<<'JS'
+        (() => {
+            window.fetch = async () => new Response('data: {"type":"text-start","id":"one"}\n\ndata: {"type":"text-delta","id":"one","delta":"Partial transport answer."}\n\n', {headers: {'Content-Type': 'text/event-stream'}});
+        })()
+    JS);
+    $page->type('@composer-input', 'Hello')->click('Send');
+    $page->assertPresent('@error-card')
+        ->assertSeeIn('@error-card', 'The stream ended before the response was saved.')
+        ->assertSeeIn('@message-assistant', 'Partial transport answer.')
+        ->assertMissing('@message-assistant-loading')
+        ->assertNoJavaScriptErrors();
+});
+
+it('distinguishes unknown token breakdowns from reported zero', function (?int $count): void {
+    fakeChatAgent(SupportAgent::class, [new TextResponse('Counted.', new TextUsage(inputTokens: 100, outputTokens: 20, cacheReadInputTokens: $count, reasoningTokens: $count), new Meta('openai', 'test'))]);
+    $page = visit('/ai_nexus/playground/test-app.ai.agents.support-agent');
+    $page->type('@composer-input', 'Count')->click('Send');
+    $page->assertPresent('@message-meta')->assertSeeIn('@message-meta', 'Total: 120');
+    $title = $page->script("document.querySelector('[data-testid=message-meta]').title");
+    if ($count === null) {
+        expect($title)->not->toContain('Cache read:');
+        $page->assertDontSee('Reasoning:');
+    } else {
+        expect($title)->toContain('Cache read: 0');
+        $page->assertSeeIn('@message-meta', 'Reasoning: 0');
+    }
+
+    $page->assertNoJavaScriptErrors();
+})->with([null, 0]);

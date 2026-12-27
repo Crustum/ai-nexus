@@ -85,8 +85,9 @@ it('cascades clearing to messages and tool invocations', function (): void {
         'role' => 'user',
         'content' => 'hi',
         'attachments' => [],
-        'tool_calls' => [],
-        'tool_results' => [],
+        'steps' => [],
+        'parts' => [],
+        'status' => 'completed',
         'usage' => [],
         'meta' => [],
         'metadata' => [],
@@ -113,6 +114,40 @@ it('cascades clearing to messages and tool invocations', function (): void {
 
     expect($messages->find()->count())->toBe(0)
         ->and($invocations->find()->count())->toBe(0);
+});
+
+it('clears a half-migrated schema without table objects', function (): void {
+    useConnection('clear_old_schema', function ($connection): void {
+        $connection->execute('CREATE TABLE ainexus_conversations (id VARCHAR(36) PRIMARY KEY, title VARCHAR(255) NULL)');
+        $connection->execute('CREATE TABLE ainexus_messages (id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NULL, role VARCHAR(25) NULL, content TEXT NULL)');
+        $connection->execute('CREATE TABLE ainexus_tool_invocations (id VARCHAR(36) PRIMARY KEY, conversation_id VARCHAR(36) NULL, name VARCHAR(255) NULL)');
+        $connection->execute("INSERT INTO ainexus_conversations (id, title) VALUES ('c0000000-0000-0000-0000-000000000001', 'x')");
+        $connection->execute("INSERT INTO ainexus_messages (id, conversation_id, role, content) VALUES ('m0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'user', 'hi')");
+        $connection->execute("INSERT INTO ainexus_tool_invocations (id, conversation_id, name) VALUES ('t0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'searchProducts')");
+    });
+
+    withStorageConnection('clear_old_schema', function (): void {
+        test()->exec('ai_nexus clear');
+        test()->assertExitCode(0);
+        test()->assertOutputContains('Cleared 1 AiNexus conversation(s).');
+    });
+
+    useConnection('clear_old_schema', function ($connection): void {
+        expect($connection->execute('SELECT COUNT(*) AS c FROM ainexus_conversations')->fetch('assoc')['c'])->toBe(0)
+            ->and($connection->execute('SELECT COUNT(*) AS c FROM ainexus_messages')->fetch('assoc')['c'])->toBe(0)
+            ->and($connection->execute('SELECT COUNT(*) AS c FROM ainexus_tool_invocations')->fetch('assoc')['c'])->toBe(0);
+    });
+});
+
+it('clears nothing when the dashboard tables are missing', function (): void {
+    useConnection('clear_no_schema', function ($connection): void {
+    });
+
+    withStorageConnection('clear_no_schema', function (): void {
+        test()->exec('ai_nexus clear');
+        test()->assertExitCode(0);
+        test()->assertOutputContains('Cleared 0 AiNexus conversation(s).');
+    });
 });
 
 it('registers the ai_nexus console commands', function (): void {

@@ -15,6 +15,7 @@ use Crustum\Ai\Contracts\HasStructuredOutput;
 use Crustum\Ai\Contracts\HasTools;
 use Crustum\Ai\Contracts\RemembersConversations;
 use Crustum\Ai\Enums\Lab;
+use Crustum\Ai\Providers\Provider;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
@@ -70,13 +71,19 @@ class AgentMetadata
 
         try {
             $reflection = new ReflectionClass($agent);
-            $model = $this->model($agent, $reflection);
+            $provider = $this->provider($agent, $reflection);
+            $providers = Provider::formatProviderAndModelList(
+                $provider ?? $this->defaultProvider(),
+                is_array($provider) ? null : $this->model($agent, $reflection),
+            );
+            $primary = array_key_first($providers);
+            $model = $primary !== null ? $providers[$primary] : null;
 
             return new DiscoveredAgent(
                 slug: AgentSlug::make($class),
                 name: self::basename($class),
                 class: $class,
-                provider: $this->provider($agent, $reflection) ?? $this->defaultProvider(),
+                provider: $primary,
                 model: $model,
                 modelTier: $model === null ? $this->modelTier($reflection) : 'default',
                 tools: $this->tools->classify($agent),
@@ -88,47 +95,26 @@ class AgentMetadata
     }
 
     /**
-     * Resolve the provider name: public method, then attribute.
+     * Resolve the provider declaration: public method, then attribute.
      *
-     * Protected declarations are skipped: they are SDK declaration helpers,
-     * not callable metadata endpoints.
+     * Non-public declarations are skipped: they are agent internals, not
+     * callable metadata endpoints.
      *
      * @param object $agent Agent under inspection.
      * @param \ReflectionClass<object> $reflection Agent reflection.
-     * @return string|null
+     * @return \Crustum\Ai\Enums\Lab|array<array-key, mixed>|string|null
      */
-    protected function provider(object $agent, ReflectionClass $reflection): ?string
+    protected function provider(object $agent, ReflectionClass $reflection): Lab|array|string|null
     {
-        if ($reflection->hasMethod('provider') && $reflection->getMethod('provider')->isPublic()) {
-            $provider = $reflection->getMethod('provider')->invoke($agent);
-
-            return $this->normalizeProvider($provider);
+        if (method_exists($agent, 'provider') && $reflection->getMethod('provider')->isPublic()) {
+            return $agent->provider();
         }
 
         $attributes = $reflection->getAttributes(ProviderAttribute::class);
 
         return $attributes === []
             ? null
-            : $this->normalizeProvider($attributes[0]->newInstance()->value);
-    }
-
-    /**
-     * Reduce a provider declaration to the primary provider name.
-     *
-     * @param mixed $provider Provider declaration.
-     * @return string|null
-     */
-    protected function normalizeProvider(mixed $provider): ?string
-    {
-        if (is_array($provider)) {
-            $provider = $provider === [] ? null : reset($provider);
-        }
-
-        return match (true) {
-            $provider instanceof Lab => $provider->value,
-            is_string($provider) => $provider,
-            default => null,
-        };
+            : $attributes[0]->newInstance()->value;
     }
 
     /**
@@ -143,8 +129,8 @@ class AgentMetadata
      */
     protected function model(object $agent, ReflectionClass $reflection): ?string
     {
-        if ($reflection->hasMethod('model') && $reflection->getMethod('model')->isPublic()) {
-            $model = $reflection->getMethod('model')->invoke($agent);
+        if (method_exists($agent, 'model') && $reflection->getMethod('model')->isPublic()) {
+            $model = $agent->model();
 
             return is_string($model) ? $model : null;
         }

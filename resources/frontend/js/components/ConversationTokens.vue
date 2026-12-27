@@ -32,11 +32,11 @@ function abbreviate(value) {
         ><Icon name="database" />Total {{ abbreviate(props.prompt + props.completion) }}</span>
         <span
             class="d-inline-flex align-items-center gap-1"
-            :title="`Prompt ${props.prompt} tokens`"
-        ><Icon name="chart" />Prompt {{ abbreviate(props.prompt) }}</span>
+            :title="`Input ${props.prompt} tokens`"
+        ><Icon name="chart" />Input {{ abbreviate(props.prompt) }}</span>
         <span
             class="d-inline-flex align-items-center gap-1"
-            :title="`Completion ${props.completion} tokens`"
-        ><Icon name="copyCheck" />Completion {{ abbreviate(props.completion) }}</span>
+            :title="`Output ${props.completion} tokens`"
+        ><Icon name="copyCheck" />Output {{ abbreviate(props.completion) }}</span>
     </div>
 </template>

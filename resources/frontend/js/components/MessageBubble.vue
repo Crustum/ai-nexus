@@ -1,7 +1,9 @@
 <script setup>
 import Icon from './Icon.vue';
+import CompletionNotice from './CompletionNotice.vue';
 import Markdown from './Markdown.vue';
 import ReasoningPane from './ReasoningPane.vue';
+import SourcesList from './SourcesList.vue';
 import StructuredOutputCard from './StructuredOutputCard.vue';
 
 const props = defineProps({
@@ -22,17 +24,17 @@ function cacheTitle() {
         return null;
     }
 
-    const parts = [];
+    const parts = ['Cache counts are included in input; reasoning is included in output.'];
 
-    if ((usage.cache_read_input_tokens ?? 0) > 0) {
+    if (usage.cache_read_input_tokens !== null && usage.cache_read_input_tokens !== undefined) {
         parts.push(`Cache read: ${usage.cache_read_input_tokens}`);
     }
 
-    if ((usage.cache_write_input_tokens ?? 0) > 0) {
+    if (usage.cache_write_input_tokens !== null && usage.cache_write_input_tokens !== undefined) {
         parts.push(`Cache write: ${usage.cache_write_input_tokens}`);
     }
 
-    return parts.length > 0 ? parts.join(' · ') : null;
+    return parts.join(' ');
 }
 
 function usageLine() {
@@ -139,13 +141,19 @@ function modelLine() {
                 v-if="props.entry.structured"
                 :data="props.entry.structured"
             />
+            <SourcesList :sources="props.entry.sources ?? []" />
+            <CompletionNotice
+                v-if="!props.entry.streaming"
+                :reason="props.entry.finishReason ?? null"
+                :status="props.entry.status ?? null"
+            />
             <div
                 v-if="!props.entry.streaming && (usageLine() || modelLine())"
                 data-testid="message-meta"
                 class="small text-muted mt-1"
                 :title="cacheTitle()"
             >
-                <span v-if="usageLine()">Prompt: {{ usageLine().prompt }} Completion: {{ usageLine().completion }}<template v-if="(props.entry.usage?.reasoning_tokens ?? 0) > 0"> Reasoning: {{ props.entry.usage.reasoning_tokens }}</template> Total: {{ usageLine().total }}</span>
+                <span v-if="usageLine()">Input: {{ usageLine().prompt }} Output: {{ usageLine().completion }}<template v-if="props.entry.usage?.reasoning_tokens !== null && props.entry.usage?.reasoning_tokens !== undefined"> Reasoning: {{ props.entry.usage.reasoning_tokens }}</template> Total: {{ usageLine().total }}</span>
                 <span v-if="modelLine()"> · {{ modelLine() }}</span>
                 <span
                     v-if="props.entry.durationMs !== null && props.entry.durationMs !== undefined"
