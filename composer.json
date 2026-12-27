@@ -17,8 +17,9 @@
     "require": {
         "php": ">=8.4",
         "cakephp/cakephp": "^5.4",
-        "cakephp/migrations": "^4.0|^5.0",
-        "crustum/cakephp-ai": "^2.5"
+        "cakephp/migrations": "^5.0",
+        "crustum/cakephp-ai": "^2.5",
+        "league/uri": "^7.6"
     },
     "require-dev": {
         "cakedc/cakephp-phpstan": "^4.3",
@@ -26,11 +27,11 @@
         "crustum/mcp": "^1.4",
         "crustum/plugin-manifest": "^1.2",
         "jasonmccreary/double": "^1.0",
-        "pestphp/pest": "^4.7",
-        "pestphp/pest-plugin-type-coverage": "^4.0",
-        "pestphp/pest-plugin-browser": "^4.0",
+        "pestphp/pest": "^5.5",
+        "pestphp/pest-plugin-type-coverage": "^5.1",
+        "pestphp/pest-plugin-browser": "^5.3",
         "phpstan/phpstan": "^2.3",
-        "phpunit/phpunit": "^12.5|^13.0",
+        "phpunit/phpunit": "^13.0",
         "rector/rector": "^2.7"
     },
     "autoload": {

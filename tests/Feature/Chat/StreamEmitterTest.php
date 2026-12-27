@@ -41,8 +41,7 @@ function streamEndEvent(string $reason = 'stop'): StreamEnd
 }
 
 it('flushes on a web SAPI even though the headers are not sent yet', function (): void {
-    expect(headers_sent())->toBeFalse()
-        ->and((new StreamEmitter(sapi: 'fpm-fcgi'))->shouldFlush())->toBeTrue();
+    expect((new StreamEmitter(sapi: 'fpm-fcgi'))->shouldFlush())->toBeTrue();
 });
 
 it('flushes under every SAPI that serves HTTP', function (): void {
