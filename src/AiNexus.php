@@ -47,15 +47,27 @@ class AiNexus
     /**
      * Whether this deployment can stream a response as it is produced.
      *
+     * Swoole, FrankenPHP, and RoadRunner workers forward echoed chunks through
+     * their own buffers; native flush support alone cannot determine whether
+     * the response streams. Delegated to the capability rule so the answer
+     * shown to the user and the behaviour on the wire come from one rule.
+     *
      * @return bool
      */
     public static function streams(): bool
     {
-        return static::flushesUnder(PHP_SAPI);
+        if (static::flushesUnder(PHP_SAPI)) {
+            return true;
+        }
+
+        return static::streamsUnder(PHP_SAPI, static::workerClient());
     }
 
     /**
      * Whether a given SAPI can push bytes to a client as they are written.
+     *
+     * CLI adapters own their output buffers. They may stream through a worker
+     * chunk producer, but must not receive native flush calls.
      *
      * @param string $sapi SAPI name.
      * @return bool
@@ -63,6 +75,80 @@ class AiNexus
     public static function flushesUnder(string $sapi): bool
     {
         return !in_array($sapi, ['cli', 'phpdbg', 'embed'], true);
+    }
+
+    /**
+     * Whether a given SAPI and worker client stream a response as produced.
+     *
+     * Mirrors the emitter rule so the dashboard and the wire never disagree.
+     * The client is the Stimulus bridge class forwarding the chunks; unknown
+     * adapters stay buffered.
+     *
+     * @param string $sapi SAPI name.
+     * @param ?string $workerClient Stimulus bridge client class, if any serves this request.
+     * @return bool
+     */
+    public static function streamsUnder(string $sapi, ?string $workerClient = null): bool
+    {
+        return static::flushesUnder($sapi)
+            || ($sapi === 'cli' && in_array($workerClient, static::streamingWorkerClients(), true));
+    }
+
+    /**
+     * Whether this deployment runs inside a Stimulus worker request.
+     *
+     * True while a Stimulus worker handles a request, regardless of server.
+     * False everywhere else, including the CLI test harness. Guarded by class
+     * existence so this package never requires the Stimulus plugin.
+     *
+     * @return bool
+     */
+    public static function runsUnderWorker(): bool
+    {
+        $holder = 'Crustum\\Stimulus\\Http\\CurrentApplication';
+
+        return class_exists($holder) && $holder::getRequest() !== null;
+    }
+
+    /**
+     * Bridge clients that forward streamed chunks under workers.
+     *
+     * Swoole, FrankenPHP, and RoadRunner workers each drive the response chunk
+     * producer from the worker envelope, so all three stream incrementally.
+     * Unknown adapters stay buffered rather than claiming live updates.
+     *
+     * @return list<string>
+     */
+    protected static function streamingWorkerClients(): array
+    {
+        return [
+            'Crustum\\Stimulus\\Bridge\\Swoole\\SwooleClient',
+            'Crustum\\Stimulus\\Bridge\\FrankenPhp\\FrankenPhpClient',
+            'Crustum\\Stimulus\\Bridge\\RoadRunner\\RoadRunnerClient',
+        ];
+    }
+
+    /**
+     * Worker client serving the current request, if any can be determined.
+     *
+     * Maps the Stimulus server configuration to the bridge client class the
+     * worker forwards streamed chunks through. Returns null outside workers
+     * and for unknown servers, which keeps unknown adapters buffered.
+     *
+     * @return ?string
+     */
+    protected static function workerClient(): ?string
+    {
+        if (!static::runsUnderWorker()) {
+            return null;
+        }
+
+        return match (Configure::read('Stimulus.server')) {
+            'swoole' => 'Crustum\\Stimulus\\Bridge\\Swoole\\SwooleClient',
+            'frankenphp' => 'Crustum\\Stimulus\\Bridge\\FrankenPhp\\FrankenPhpClient',
+            'roadrunner' => 'Crustum\\Stimulus\\Bridge\\RoadRunner\\RoadRunnerClient',
+            default => null,
+        };
     }
 
     /**

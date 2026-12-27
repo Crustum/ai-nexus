@@ -7,8 +7,8 @@ it('reports a version string', function (): void {
     expect(AiNexus::version())->toBeString()->not->toBe('');
 });
 
-it('shares one streaming rule between streams() and flushesUnder()', function (): void {
-    expect(AiNexus::streams())->toBe(AiNexus::flushesUnder(PHP_SAPI));
+it('shares one streaming rule between streams() and streamsUnder()', function (): void {
+    expect(AiNexus::streams())->toBe(AiNexus::streamsUnder(PHP_SAPI));
 });
 
 it('does not flush under non-serving SAPIs', function (): void {
