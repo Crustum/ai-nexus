@@ -67,7 +67,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div data-date-range class="position-relative">
+    <div
+        data-date-range
+        class="position-relative"
+    >
         <button
             class="btn btn-muted btn-sm d-inline-flex align-items-center gap-2"
             :class="{ active: isActive() }"

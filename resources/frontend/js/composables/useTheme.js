@@ -5,7 +5,17 @@ const QUERY = '(prefers-color-scheme: dark)';
 const DISABLED_MEDIA = 'max-width: 1px';
 
 export function getStoredTheme() {
-    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return 'system';
+    }
+
+    let stored = null;
+
+    try {
+        stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    } catch {
+        return 'system';
+    }
 
     return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
 }
@@ -38,7 +48,13 @@ export function applyTheme(theme) {
 }
 
 export function setTheme(theme) {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    if (typeof window !== 'undefined' && window.localStorage) {
+        try {
+            window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+        } catch {
+        }
+    }
+
     applyTheme(theme);
 }
 

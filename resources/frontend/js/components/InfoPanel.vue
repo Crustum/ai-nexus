@@ -65,9 +65,15 @@ watch(() => props.tab, (next) => {
                 class="d-flex flex-column gap-2"
                 aria-busy="true"
             >
-                <div class="placeholder-glow"><span class="placeholder col-8" /></div>
-                <div class="placeholder-glow"><span class="placeholder col-12" /></div>
-                <div class="placeholder-glow"><span class="placeholder col-6" /></div>
+                <div class="placeholder-glow">
+                    <span class="placeholder col-8" />
+                </div>
+                <div class="placeholder-glow">
+                    <span class="placeholder col-12" />
+                </div>
+                <div class="placeholder-glow">
+                    <span class="placeholder col-6" />
+                </div>
             </div>
             <p
                 v-else-if="props.error"

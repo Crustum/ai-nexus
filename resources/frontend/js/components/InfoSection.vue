@@ -17,7 +17,9 @@ const props = defineProps({
         class="card p-3"
     >
         <h3 class="small text-uppercase text-muted fw-medium mb-3">
-            {{ props.title }}<template v-if="props.count !== undefined"> ({{ props.count }})</template>
+            {{ props.title }}<template v-if="props.count !== undefined">
+                ({{ props.count }})
+            </template>
         </h3>
         <div class="d-flex flex-column gap-2">
             <slot />

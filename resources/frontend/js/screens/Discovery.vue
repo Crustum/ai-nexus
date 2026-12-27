@@ -25,7 +25,9 @@ const { agents, loading, error } = useAgents();
                     :key="n"
                     class="col-12 col-md-6"
                 >
-                    <div class="card p-3 placeholder-glow"><span class="placeholder col-8" /><span class="placeholder col-12" /></div>
+                    <div class="card p-3 placeholder-glow">
+                        <span class="placeholder col-8" /><span class="placeholder col-12" />
+                    </div>
                 </div>
             </div>
             <EmptyState

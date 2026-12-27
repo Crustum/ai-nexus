@@ -16,5 +16,6 @@ export default defineConfig({
     test: {
         environment: 'jsdom',
         include: ['js/__tests__/**/*.{test,spec}.js'],
+        setupFiles: ['js/__tests__/setup.js'],
     },
 });

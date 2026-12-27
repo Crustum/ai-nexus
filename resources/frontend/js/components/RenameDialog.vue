@@ -55,7 +55,9 @@ watch(() => props.open, (value) => {
                     </h5>
                 </div>
                 <div class="modal-body">
-                    <p class="small text-muted">Give this conversation a clear name.</p>
+                    <p class="small text-muted">
+                        Give this conversation a clear name.
+                    </p>
                     <input
                         ref="field"
                         v-model="name"

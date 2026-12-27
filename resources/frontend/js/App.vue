@@ -24,7 +24,19 @@ const alert = reactive({
 
 provide(ALERT_KEY, alert);
 
-const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === '1');
+const collapsed = ref(readCollapsed());
+
+function readCollapsed() {
+    if (typeof window === 'undefined' || !window.localStorage) {
+        return false;
+    }
+
+    try {
+        return window.localStorage.getItem(COLLAPSED_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
 const narrowMedia = window.matchMedia('(max-width: 860px)');
 const narrow = ref(narrowMedia.matches);
 
@@ -47,7 +59,13 @@ const { renaming, deleting, askRename, askDelete, rename, remove, closeDialogs }
 
 function toggleSidebar() {
     collapsed.value = !collapsed.value;
-    localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0');
+
+    if (typeof window !== 'undefined' && window.localStorage) {
+        try {
+            window.localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0');
+        } catch {
+        }
+    }
 }
 
 function clearAlert() {

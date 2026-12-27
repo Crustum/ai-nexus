@@ -30,7 +30,9 @@ const emit = defineEmits(['close', 'confirm']);
                 </div>
                 <div class="modal-body">
                     <p>Delete “{{ props.title }}”?</p>
-                    <p class="small text-muted mb-0">This action cannot be undone. The messages, tool calls and any attached files will be removed.</p>
+                    <p class="small text-muted mb-0">
+                        This action cannot be undone. The messages, tool calls and any attached files will be removed.
+                    </p>
                 </div>
                 <div class="modal-footer">
                     <button
