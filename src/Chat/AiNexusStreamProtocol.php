@@ -23,7 +23,7 @@ class AiNexusStreamProtocol extends VercelDataProtocol
      * The protocol part for one stream event, if the protocol renders it.
      *
      * @param \Crustum\Ai\Streaming\Event\StreamEvent $event Stream event.
-     * @return array<string, mixed>|null
+     * @return ?array<string, mixed>
      */
     public function map(StreamEvent $event): ?array
     {
@@ -33,12 +33,42 @@ class AiNexusStreamProtocol extends VercelDataProtocol
     /**
      * The protocol part closing the stream for the given finish reason.
      *
-     * @param string $reason Finish reason.
+     * @param ?string $reason Finish reason.
      * @param \Crustum\Ai\Responses\Data\TextUsage $usage Combined usage.
      * @return array<string, mixed>
      */
-    public function finishFor(string $reason, TextUsage $usage): array
+    public function finishFor(?string $reason, TextUsage $usage): array
     {
         return $this->finishPart($reason, $usage);
+    }
+
+    /**
+     * The finish part with the persisted terminal reason map.
+     *
+     * The SDK maps unknown reasons to `other`; the dashboard contract
+     * distinguishes every terminal reason the recorder can persist and
+     * emits null for anything unrecognized instead of claiming `stop`.
+     *
+     * @param ?string $reason Finish reason.
+     * @param \Crustum\Ai\Responses\Data\TextUsage $usage Combined usage.
+     * @return array<string, mixed>
+     */
+    protected function finishPart(?string $reason, TextUsage $usage): array
+    {
+        $part = parent::finishPart($reason ?? 'stop', $usage);
+
+        $part['finishReason'] = match ($reason) {
+            'tool_calls' => 'tool-calls',
+            'length' => 'length',
+            'content_filter' => 'content-filter',
+            'stop' => 'stop',
+            'continue' => 'continue',
+            'cancelled' => 'cancelled',
+            'error' => 'error',
+            'unknown' => 'unknown',
+            default => null,
+        };
+
+        return $part;
     }
 }
