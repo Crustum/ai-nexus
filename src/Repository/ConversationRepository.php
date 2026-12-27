@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\AiNexus\Repository;
 
 use Cake\Core\Configure;
+use Cake\Http\Exception\ConflictException;
 use Closure;
 use Crustum\AiNexus\Model\Table\AiNexusConversationsTable;
 use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
@@ -85,12 +86,22 @@ class ConversationRepository
             return 0;
         }
 
-        $this->deleteAttachmentFiles($ids);
+        return $this->conversations->getConnection()->transactional(function () use ($ids): int {
+            $running = $this->messages->find()
+                ->where(['conversation_id IN' => $ids, 'approval_state' => 'running'])
+                ->count();
 
-        $this->toolInvocations->deleteAll(['conversation_id IN' => $ids]);
-        $this->messages->deleteAll(['conversation_id IN' => $ids]);
+            if ($running > 0) {
+                throw new ConflictException('An approval continuation is running. Reload the conversation before deleting it.');
+            }
 
-        return $this->conversations->deleteAll(['id IN' => $ids]);
+            $this->deleteAttachmentFiles($ids);
+
+            $this->toolInvocations->deleteAll(['conversation_id IN' => $ids]);
+            $this->messages->deleteAll(['conversation_id IN' => $ids]);
+
+            return $this->conversations->deleteAll(['id IN' => $ids]);
+        });
     }
 
     /**

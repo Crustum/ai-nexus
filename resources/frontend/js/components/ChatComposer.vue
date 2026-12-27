@@ -161,6 +161,7 @@ function removeAt(index) {
             <ModelSelector
                 :models="props.models"
                 :selected="props.model"
+                :disabled="props.disabled"
                 @select="(next) => emit('model-change', next)"
             />
             <button

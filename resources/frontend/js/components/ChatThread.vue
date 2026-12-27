@@ -14,7 +14,19 @@ const props = defineProps({
         type: String,
         default: null,
     },
+    approvalFor: {
+        type: Function,
+        default: null,
+    },
+    onRetry: {
+        type: Function,
+        default: null,
+    },
 });
+
+function approvalOf(entry) {
+    return typeof props.approvalFor === 'function' ? (props.approvalFor(entry) ?? null) : null;
+}
 
 const thread = ref(null);
 const pinned = ref(true);
@@ -64,10 +76,12 @@ watch(() => props.entries, follow, { deep: true });
                 <ToolCard
                     v-else-if="entry.kind === 'tool'"
                     :entry="entry"
+                    :approval="approvalOf(entry)"
                 />
                 <ErrorCard
                     v-else-if="entry.kind === 'error'"
                     :entry="entry"
+                    :on-retry="typeof props.onRetry === 'function' ? () => props.onRetry(entry) : null"
                 />
                 <p
                     v-else-if="entry.kind === 'notice'"

@@ -12,6 +12,10 @@ const props = defineProps({
         type: String,
         default: null,
     },
+    disabled: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const emit = defineEmits(['select']);
@@ -38,6 +42,7 @@ function choose(model) {
             test-id="model-selector"
             :aria-label="`Model: ${current().label}`"
             trigger-class="model-trigger"
+            :disabled="props.disabled"
             align="end"
         >
             <template #trigger>

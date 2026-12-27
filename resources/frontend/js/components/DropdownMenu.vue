@@ -20,6 +20,10 @@ const props = defineProps({
         type: String,
         default: 'ai-nexus-menu-trigger',
     },
+    disabled: {
+        type: Boolean,
+        default: false,
+    },
     align: {
         type: String,
         default: 'end',
@@ -32,6 +36,10 @@ const menu = ref(null);
 const uid = menuUid();
 
 function toggle() {
+    if (props.disabled) {
+        return;
+    }
+
     if (open.value) {
         close();
     } else {
@@ -127,6 +135,7 @@ defineExpose({ close });
             :aria-label="props.ariaLabel"
             :data-testid="props.testId"
             :title="props.title"
+            :disabled="props.disabled"
             aria-haspopup="menu"
             :aria-expanded="open"
             @click.stop.prevent="toggle()"

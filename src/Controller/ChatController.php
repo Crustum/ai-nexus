@@ -6,8 +6,10 @@ namespace Crustum\AiNexus\Controller;
 use Cake\Http\Exception\NotFoundException;
 use Cake\Http\Response;
 use Cake\Validation\Validator;
+use Crustum\AiNexus\AiNexus;
 use Crustum\AiNexus\Chat\AttachmentStore;
 use Crustum\AiNexus\Chat\StreamEmitter;
+use Crustum\AiNexus\Chat\ToolApprovals;
 use Crustum\AiNexus\Discovery\DiscoveredAgent;
 use Crustum\AiNexus\Http\ChatStreamResponse;
 use Psr\Http\Message\UploadedFileInterface;
@@ -60,13 +62,85 @@ class ChatController extends AiNexusController
             : null;
         $model = isset($data['model']) && $data['model'] !== '' ? (string)$data['model'] : null;
 
+        [$conversations, $messages] = $this->tables();
+        (new ToolApprovals($conversations, $messages))->assertCanSend($conversationId);
+
         return new ChatStreamResponse(
             function (StreamEmitter $emitter) use ($invoker, $discovered, $message, $conversationId, $attachments, $model): void {
                 ignore_user_abort(true);
 
                 $invoker->handle($discovered, $message, $conversationId, $emitter, $attachments, $model);
             },
+            AiNexus::runsUnderWorker(),
         );
+    }
+
+    /**
+     * Resolve pending tool approvals and stream the resumed turn.
+     *
+     * @param string $agent Agent slug.
+     * @param string $message Paused assistant message id.
+     * @return \Cake\Http\Response
+     */
+    public function approve(string $agent, string $message): Response
+    {
+        $data = $this->request->getData();
+        $errors = $this->approveValidator()->validate($data);
+
+        if ($errors !== []) {
+            return $this->invalid($errors);
+        }
+
+        $decisions = is_array($data['decisions'] ?? null) ? $data['decisions'] : [];
+
+        foreach ($decisions as $decision) {
+            if ($decision !== 'approve' && $decision !== 'deny') {
+                return $this->invalid(['decisions' => ['Provide one decision for every pending tool call.']]);
+            }
+        }
+
+        $discovered = $this->discovery()->find($agent);
+
+        if (!$discovered instanceof DiscoveredAgent) {
+            throw new NotFoundException('Agent not found.');
+        }
+
+        [$conversations, $messages] = $this->tables();
+        $paused = (new ToolApprovals($conversations, $messages))->claim(
+            $message,
+            $discovered->class,
+            (string)$data['revision'],
+            $decisions,
+        );
+
+        return new ChatStreamResponse(
+            function (StreamEmitter $emitter) use ($discovered, $paused): void {
+                ignore_user_abort(true);
+
+                $this->invoker()->handle($discovered, '', (string)$paused->get('conversation_id'), $emitter, [], null, $paused);
+            },
+            AiNexus::runsUnderWorker(),
+        );
+    }
+
+    /**
+     * Approval submission rules.
+     *
+     * @return \Cake\Validation\Validator
+     */
+    protected function approveValidator(): Validator
+    {
+        $validator = new Validator();
+        $validator
+            ->requirePresence('revision')
+            ->scalar('revision')
+            ->notEmptyString('revision')
+            ->uuid('revision')
+            ->requirePresence('decisions')
+            ->add('decisions', 'isArray', ['rule' => is_array(...)])
+            ->notEmptyArray('decisions');
+
+        return $validator;
     }
 
     /**

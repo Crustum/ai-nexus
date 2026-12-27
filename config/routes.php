@@ -38,6 +38,8 @@ $routes->plugin(
                 ->setPass(['agent']);
             $api->post('/chat/{agent}/send', ['controller' => 'Chat', 'action' => 'send'])
                 ->setPass(['agent']);
+            $api->post('/chat/{agent}/messages/{message}/approvals', ['controller' => 'Chat', 'action' => 'approve'])
+                ->setPass(['agent', 'message']);
             $api->get('/attachments/{message}/{index}', ['controller' => 'Attachments', 'action' => 'show'])
                 ->setPass(['message', 'index'])
                 ->setPatterns(['index' => '\d+']);
