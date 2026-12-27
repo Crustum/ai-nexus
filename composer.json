@@ -17,11 +17,13 @@
     "require": {
         "php": ">=8.4",
         "cakephp/cakephp": "^5.4",
-        "crustum/cakephp-ai": "^2.0"
+        "cakephp/migrations": "^4.0|^5.0",
+        "crustum/cakephp-ai": "^2.5"
     },
     "require-dev": {
         "cakedc/cakephp-phpstan": "^4.3",
         "cakephp/cakephp-codesniffer": "^5.3",
+        "crustum/mcp": "^1.4",
         "crustum/plugin-manifest": "^1.2",
         "jasonmccreary/double": "^1.0",
         "pestphp/pest": "^4.7",
