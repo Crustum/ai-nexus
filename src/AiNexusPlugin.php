@@ -6,10 +6,10 @@ namespace Crustum\AiNexus;
 use Cake\Console\CommandCollection;
 use Cake\Core\BasePlugin;
 use Cake\Core\Configure;
+use Cake\Core\ContainerInterface;
 use Cake\Core\PluginApplicationInterface;
-use Crustum\AiNexus\Command\ClearCommand;
-use Crustum\AiNexus\Command\PruneCommand;
-use Crustum\AiNexus\Command\StatusCommand;
+use Cake\Http\MiddlewareQueue;
+use Cake\Routing\RouteBuilder;
 use Override;
 
 /**
@@ -37,6 +37,28 @@ class AiNexusPlugin extends BasePlugin
     }
 
     /**
+     * Register dashboard routes.
+     *
+     * @inheritDoc
+     */
+    #[Override]
+    public function routes(RouteBuilder $routes): void
+    {
+        parent::routes($routes);
+    }
+
+    /**
+     * Register dashboard middleware.
+     *
+     * @inheritDoc
+     */
+    #[Override]
+    public function middleware(MiddlewareQueue $middlewareQueue): MiddlewareQueue
+    {
+        return $middlewareQueue;
+    }
+
+    /**
      * Register dashboard commands.
      *
      * @inheritDoc
@@ -44,12 +66,16 @@ class AiNexusPlugin extends BasePlugin
     #[Override]
     public function console(CommandCollection $commands): CommandCollection
     {
-        $commands = parent::console($commands);
+        return parent::console($commands);
+    }
 
-        $commands->add(StatusCommand::defaultName(), StatusCommand::class);
-        $commands->add(ClearCommand::defaultName(), ClearCommand::class);
-        $commands->add(PruneCommand::defaultName(), PruneCommand::class);
-
-        return $commands;
+    /**
+     * Register dashboard services.
+     *
+     * @inheritDoc
+     */
+    #[Override]
+    public function services(ContainerInterface $container): void
+    {
     }
 }

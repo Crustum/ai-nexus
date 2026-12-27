@@ -12,6 +12,7 @@ use League\Container\ReflectionContainer;
 use TestApp\Ai\Agents\BaseAgent;
 use TestApp\Ai\Agents\BrokenAgent;
 use TestApp\Ai\Agents\HiddenAgent;
+use TestApp\Ai\Agents\InternalProviderAgent;
 use TestApp\Ai\Agents\KitchenSinkAgent;
 use TestApp\Ai\Agents\NotAnAgent;
 use TestApp\Ai\Agents\SupportAgent;
@@ -111,6 +112,16 @@ it('falls back to the configured default provider', function (): void {
     $agent = firstAgent(testDiscovery(), KitchenSinkAgent::class);
 
     expect($agent->provider)->toBe('anthropic');
+});
+
+it('skips non-public provider and model declarations', function (): void {
+    Configure::write('Ai.default', 'anthropic');
+
+    $agent = firstAgent(testDiscovery(), InternalProviderAgent::class);
+
+    expect($agent->available)->toBeTrue()
+        ->and($agent->provider)->toBe('anthropic')
+        ->and($agent->model)->toBeNull();
 });
 
 it('marks agents that cannot be instantiated as unavailable', function (): void {

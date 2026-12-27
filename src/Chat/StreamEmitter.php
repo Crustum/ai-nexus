@@ -3,14 +3,25 @@ declare(strict_types=1);
 
 namespace Crustum\AiNexus\Chat;
 
+use Closure;
 use Crustum\Ai\Responses\Data\TextUsage;
+use Crustum\Ai\Streaming\Event\Citation;
 use Crustum\Ai\Streaming\Event\Error;
+use Crustum\Ai\Streaming\Event\ProviderToolEvent;
+use Crustum\Ai\Streaming\Event\ReasoningDelta;
+use Crustum\Ai\Streaming\Event\ReasoningEnd;
+use Crustum\Ai\Streaming\Event\ReasoningStart;
 use Crustum\Ai\Streaming\Event\StreamEnd;
 use Crustum\Ai\Streaming\Event\StreamEvent;
 use Crustum\Ai\Streaming\Event\StreamStart;
+use Crustum\Ai\Streaming\Event\TextDelta;
+use Crustum\Ai\Streaming\Event\TextEnd;
+use Crustum\Ai\Streaming\Event\TextStart;
+use Crustum\Ai\Streaming\Event\ToolApprovalRequest;
 use Crustum\Ai\Streaming\Event\ToolCall;
 use Crustum\Ai\Streaming\Event\ToolResult;
 use Crustum\AiNexus\AiNexus;
+use Crustum\AiNexus\Model\Entity\AiNexusMessage;
 use Throwable;
 
 /**
@@ -53,14 +64,28 @@ class StreamEmitter
     /**
      * Finish reason held back until the stream closes.
      *
-     * @var string|null
+     * @var ?string
      */
     protected ?string $finishReason = null;
 
     /**
+     * Terminal stream event held back until persistence completes.
+     *
+     * @var ?\Crustum\Ai\Streaming\Event\StreamEnd
+     */
+    protected ?StreamEnd $streamEnd = null;
+
+    /**
+     * Whether the closing parts were already written.
+     *
+     * @var bool
+     */
+    protected bool $finished = false;
+
+    /**
      * Usage accumulated across steps for the held-back finish part.
      *
-     * @var \Crustum\Ai\Responses\Data\TextUsage|null
+     * @var ?\Crustum\Ai\Responses\Data\TextUsage
      */
     protected ?TextUsage $finishUsage = null;
 
@@ -72,11 +97,22 @@ class StreamEmitter
     protected array $written = [];
 
     /**
+     * Chunk consumer receiving each payload instead of echo.
+     *
+     * Set when the response body streams through a worker chunk producer: the
+     * emitter still captures every payload for tests, but hands delivery to
+     * the producer instead of echoing.
+     *
+     * @var ?\Closure(string): mixed
+     */
+    protected ?Closure $sink = null;
+
+    /**
      * Wire the emitter with its output mode, SAPI, and event mapping.
      *
      * @param bool $echo Whether to echo parts as they are written.
      * @param string $sapi Injectable only so the flush decision can be tested; production always passes the real SAPI.
-     * @param \Crustum\AiNexus\Chat\AiNexusStreamProtocol|null $protocol Event mapping.
+     * @param ?\Crustum\AiNexus\Chat\AiNexusStreamProtocol $protocol Event mapping.
      */
     public function __construct(
         protected bool $echo = true,
@@ -84,6 +120,17 @@ class StreamEmitter
         protected ?AiNexusStreamProtocol $protocol = null,
     ) {
         $this->protocol ??= new AiNexusStreamProtocol();
+    }
+
+    /**
+     * Hand each payload to the given consumer instead of echoing it.
+     *
+     * @param ?\Closure(string): mixed $sink Chunk consumer, or null to echo again.
+     * @return void
+     */
+    public function setSink(?Closure $sink): void
+    {
+        $this->sink = $sink;
     }
 
     /**
@@ -130,6 +177,25 @@ class StreamEmitter
     }
 
     /**
+     * Announce an approval resumption so the client can reuse its tool cards.
+     *
+     * @param \Crustum\AiNexus\Model\Entity\AiNexusMessage $message Paused assistant message.
+     * @return void
+     */
+    public function approvalResumed(AiNexusMessage $message): void
+    {
+        $approval = is_array($message->get('approval')) ? $message->get('approval') : [];
+
+        foreach (is_array($approval['requests'] ?? null) ? $approval['requests'] : [] as $request) {
+            if (is_array($request) && isset($request['id'])) {
+                $this->toolCalls[(string)$request['id']] = true;
+            }
+        }
+
+        $this->part(['type' => 'data-ai-nexus-resume', 'data' => ['assistantMessageId' => $message->get('id')]]);
+    }
+
+    /**
      * Translate one SDK stream event into zero or more protocol parts.
      *
      * @param \Crustum\Ai\Streaming\Event\StreamEvent $event Stream event.
@@ -137,34 +203,82 @@ class StreamEmitter
      */
     public function event(StreamEvent $event): void
     {
-        if ($event instanceof StreamStart) {
-            if ($this->started) {
-                return;
-            }
-
-            $this->started = true;
-        }
-
-        if ($event instanceof ToolCall) {
-            $this->toolCalls[$event->toolCall->id] = true;
-        }
-
-        if ($event instanceof ToolResult && !isset($this->toolCalls[$event->toolResult->id])) {
-            return;
-        }
-
         if ($event instanceof StreamEnd) {
+            $this->streamEnd = $event;
             $this->finishReason = $event->reason;
             $this->finishUsage = $this->finishUsage?->add($event->usage) ?? $event->usage;
 
             return;
         }
 
-        $part = $this->protocol->map($event);
-
-        if ($part !== null && $part !== []) {
-            $this->part($part);
+        if ($event instanceof ToolResult && ($event->preliminary || !isset($this->toolCalls[$event->toolResult->id]))) {
+            return;
         }
+
+        if ($event instanceof ToolApprovalRequest) {
+            foreach ($event->pendingApprovals as $approval) {
+                $this->part([
+                    'type' => 'tool-approval-request',
+                    'toolCallId' => $approval->id,
+                    'approvalId' => $approval->id,
+                    'reason' => $approval->reason,
+                ]);
+            }
+
+            return;
+        }
+
+        if ($event instanceof ToolCall) {
+            $this->toolCalls[$event->toolCall->id] = true;
+        }
+
+        if ($event instanceof StreamStart && $this->started) {
+            return;
+        }
+
+        $part = match (true) {
+            $event instanceof StreamStart => ['type' => 'start', 'messageId' => $event->invocationId],
+            $event instanceof TextStart => ['type' => 'text-start', 'id' => $event->messageId],
+            $event instanceof TextDelta => ['type' => 'text-delta', 'id' => $event->messageId, 'delta' => $event->delta],
+            $event instanceof TextEnd => ['type' => 'text-end', 'id' => $event->messageId],
+            $event instanceof ReasoningStart => ['type' => 'reasoning-start', 'id' => $event->reasoningId],
+            $event instanceof ReasoningDelta => ['type' => 'reasoning-delta', 'id' => $event->reasoningId, 'delta' => $event->delta],
+            $event instanceof ReasoningEnd => ['type' => 'reasoning-end', 'id' => $event->reasoningId],
+            $event instanceof ToolCall => [
+                'type' => 'tool-input-available',
+                'toolCallId' => $event->toolCall->id,
+                'toolName' => $event->toolCall->name,
+                'input' => $event->toolCall->arguments,
+            ],
+            $event instanceof ToolResult && $event->denied => ['type' => 'tool-output-denied', 'toolCallId' => $event->toolResult->id],
+            $event instanceof ToolResult => !$event->successful
+                ? [
+                    'type' => 'tool-output-error',
+                    'toolCallId' => $event->toolResult->id,
+                    'errorText' => $event->error ?? 'The tool failed.',
+                ]
+                : [
+                    'type' => 'tool-output-available',
+                    'toolCallId' => $event->toolResult->id,
+                    'output' => $event->toolResult->result,
+                ],
+            $event instanceof ProviderToolEvent => ['type' => 'data-provider-tool', 'data' => $event->toArray()],
+            $event instanceof Citation => ($source = CitationSources::source($event->citation)) === null
+                ? null
+                : ['type' => 'source-url', 'sourceId' => $source['url'], ...$source],
+            default => null,
+        };
+
+        if ($part === null) {
+            return;
+        }
+
+        if (!$this->started && $part['type'] !== 'start') {
+            $this->part(['type' => 'start', 'messageId' => $event->invocationId]);
+        }
+
+        $this->started = true;
+        $this->part($part);
     }
 
     /**
@@ -213,6 +327,11 @@ class StreamEmitter
      */
     public function error(Throwable $e, string $messageId): void
     {
+        if (!$this->started) {
+            $this->part(['type' => 'start', 'messageId' => $messageId]);
+            $this->started = true;
+        }
+
         $detail = ProviderErrorDetail::for($e);
 
         $this->part([
@@ -293,24 +412,40 @@ class StreamEmitter
      * Close the stream: the held `finish` part, AiNexus's own completion data,
      * then the protocol terminator.
      *
-     * @param string|null $assistantMessageId Assistant message id.
-     * @param array<string, mixed>|null $usage Stored usage shape.
-     * @param int|null $durationMs Wall time the turn took.
+     * @param ?string $assistantMessageId Assistant message id.
+     * @param ?array<string, mixed> $usage Stored usage shape.
+     * @param ?int $durationMs Wall time the turn took.
+     * @param string $status Turn status.
+     * @param ?array<string, mixed> $turn Turn projection.
      * @return void
      */
     public function finish(
         ?string $assistantMessageId = null,
         ?array $usage = null,
         ?int $durationMs = null,
+        string $status = 'completed',
+        ?array $turn = null,
     ): void {
-        if ($this->finishReason !== null) {
+        if ($this->finished) {
+            return;
+        }
+
+        $this->finished = true;
+
+        if (!$this->started) {
+            $this->part(['type' => 'start', 'messageId' => $assistantMessageId]);
+            $this->started = true;
+        }
+
+        if ($status !== 'failed' && ($this->finishReason !== null || $this->streamEnd instanceof StreamEnd)) {
             $this->part($this->protocol->finishFor(
-                $this->finishReason,
+                $turn !== null ? ($turn['message']['finish_reason'] ?? null) : $this->finishReason,
                 $this->finishUsage ?? new TextUsage(),
             ));
 
             $this->finishReason = null;
             $this->finishUsage = null;
+            $this->streamEnd = null;
         }
 
         $this->part([
@@ -319,6 +454,8 @@ class StreamEmitter
                 'assistantMessageId' => $assistantMessageId,
                 'usage' => $usage,
                 'durationMs' => $durationMs,
+                'status' => $status,
+                'turn' => $turn,
             ],
         ]);
 
@@ -343,7 +480,7 @@ class StreamEmitter
      */
     protected function part(array $part): void
     {
-        $this->raw((string)json_encode($part));
+        $this->raw(json_encode($part, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -355,6 +492,12 @@ class StreamEmitter
     protected function raw(string $payload): void
     {
         $this->written[] = $payload;
+
+        if ($this->sink instanceof Closure) {
+            ($this->sink)($payload);
+
+            return;
+        }
 
         if (!$this->echo) {
             return;

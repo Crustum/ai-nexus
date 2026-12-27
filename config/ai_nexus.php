@@ -9,7 +9,7 @@ declare(strict_types=1);
  */
 return [
     'AiNexus' => [
-        'enabled' => (bool)env('AI_NEXUS_ENABLED', env('APP_ENV', 'development') !== 'production'),
+        'enabled' => (bool)env('AI_NEXUS_ENABLED', env('debug', false) !== false),
         'ui' => [
             'path' => env('AI_NEXUS_PATH', 'ai_nexus'),
             'middleware' => [],
