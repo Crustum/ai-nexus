@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Crustum\AiNexus\Command;
 
-use Cake\Console\Arguments;
-use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
 use Cake\Core\Configure;
 use Cake\I18n\DateTime;
@@ -65,14 +63,12 @@ class PruneCommand extends AiNexusCommand
      * @inheritDoc
      */
     #[Override]
-    public function execute(Arguments $args, ConsoleIo $io): ?int
+    public function execute(): ?int
     {
-        $option = $args->getOption('days');
+        $option = $this->args->getOption('days');
         $days = $option !== null && $option !== '' ? (int)$option : $this->retentionDays();
-
         $count = $this->repository()->prune(DateTime::now()->subDays($days));
-
-        $io->out("Pruned {$count} conversation(s) older than {$days} day(s).");
+        $this->io->out("Pruned {$count} conversation(s) older than {$days} day(s).");
 
         return static::CODE_SUCCESS;
     }

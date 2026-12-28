@@ -349,7 +349,7 @@ class ConversationQuery
             ->select([$this->messages->aliasField('conversation_id')])
             ->where(fn(QueryExpression $exp): QueryExpression => $exp
                 ->equalFields($this->messages->aliasField('conversation_id'), $this->conversations->aliasField('id'))
-                ->eq($this->messages->aliasField('role'), 'error'));
+                ->equals($this->messages->aliasField('role'), 'error'));
     }
 
     /**

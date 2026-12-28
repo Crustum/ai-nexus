@@ -34,6 +34,8 @@ use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use DateTimeInterface;
 use Throwable;
 
+use function Cake\Database\Expression\equals;
+
 /**
  * Captures the full step stream of one turn for replay and display.
  */
@@ -655,9 +657,7 @@ class AiNexusRecorder
                     'status' => $result !== null
                         ? ($result->denied ? 'denied' : ($result->successful() ? 'success' : 'error'))
                         : ($status === 'paused' ? 'paused' : 'error'),
-                    'error' => $result !== null
-                        ? $result->error()
-                        : ($status === 'paused' ? null : 'The tool call ended without a recorded result.'),
+                    'error' => $result?->error() ?? ($status === 'paused' ? null : 'The tool call ended without a recorded result.'),
                     'finished_at' => $status === 'paused' && $result === null ? null : DateTime::now(),
                 ]);
                 // Uuid::v7 keeps only millisecond time: rows created within the
@@ -766,7 +766,7 @@ class AiNexusRecorder
     {
         $this->toolInvocations->updateAll(
             ['message_id' => $messageId],
-            ['conversation_id' => $this->conversationId, 'invocation_id' => $this->invocationId, 'message_id IS' => null],
+            ['conversation_id' => $this->conversationId, 'invocation_id' => $this->invocationId, 'message_id' => equals(null)],
         );
     }
 

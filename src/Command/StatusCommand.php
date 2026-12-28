@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Crustum\AiNexus\Command;
 
-use Cake\Console\Arguments;
-use Cake\Console\ConsoleIo;
 use Cake\Core\Configure;
 use Crustum\AiNexus\AiNexus;
 use Override;
@@ -51,20 +49,16 @@ class StatusCommand extends AiNexusCommand
      * @inheritDoc
      */
     #[Override]
-    public function execute(Arguments $args, ConsoleIo $io): ?int
+    public function execute(): ?int
     {
-        $io->out('AiNexus ' . AiNexus::version());
-        $io->out('Enabled: ' . $this->yesNo((bool)Configure::read('AiNexus.enabled', false)));
-        $io->out('Path: /' . trim((string)Configure::read('AiNexus.ui.path', 'ainexus'), '/'));
-        $io->out('Storage: ' . $this->storage());
-        $io->out('Retention: ' . $this->retention());
-
+        $this->io->out('AiNexus ' . AiNexus::version());
+        $this->io->out('Enabled: ' . $this->yesNo((bool)Configure::read('AiNexus.enabled', false)));
+        $this->io->out('Path: /' . trim((string)Configure::read('AiNexus.ui.path', 'ainexus'), '/'));
+        $this->io->out('Storage: ' . $this->storage());
+        $this->io->out('Retention: ' . $this->retention());
         $agents = $this->discovery()->all();
-
-        $io->out('Agents discovered: ' . count($agents));
-
+        $this->io->out('Agents discovered: ' . count($agents));
         $rows = [];
-
         foreach ($agents as $agent) {
             $rows[] = [
                 $agent->slug,
@@ -73,8 +67,7 @@ class StatusCommand extends AiNexusCommand
                 $agent->available ? '' : (string)$agent->error,
             ];
         }
-
-        $io->helper('Table')->output([
+        $this->io->helper('Table')->output([
             ['Slug', 'Name', 'Available', 'Error'],
             ...$rows,
         ]);

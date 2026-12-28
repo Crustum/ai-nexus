@@ -34,7 +34,7 @@ class AiNexusMessage extends Entity
      *
      * @var array<string, bool>
      */
-    protected array $_accessible = [
+    protected array $patchable = [
         'id' => false,
         'conversation_id' => true,
         'role' => true,

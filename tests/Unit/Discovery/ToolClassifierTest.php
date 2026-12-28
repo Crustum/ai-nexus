@@ -6,6 +6,7 @@ use TestApp\Ai\Agents\ExtractorAgent;
 use TestApp\Ai\Agents\KitchenSinkAgent;
 use TestApp\Ai\Agents\ResearchAgent;
 use TestApp\Ai\Agents\SupportAgent;
+
 use function Cake\Collection\collection;
 
 it('classifies a user-defined tool', function (): void {

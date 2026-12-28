@@ -63,14 +63,14 @@ $_SERVER['PHP_SELF'] = '/index.php';
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 
 use Cake\Cache\Cache;
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Cake\Core\Configure;
-use Cake\Core\Container;
 use Cake\Core\Plugin;
 use Cake\Datasource\ConnectionManager;
 use Cake\TestSuite\Fixture\SchemaLoader;
 use Crustum\Ai\Ai;
 use Crustum\Ai\AiPlugin;
-use League\Container\ReflectionContainer;
 
 if (!function_exists('ensureDirectoryExists')) {
     /**

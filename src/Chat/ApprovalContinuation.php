@@ -16,6 +16,7 @@ use Crustum\AiNexus\Model\Entity\AiNexusToolInvocation;
 use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
 use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use RuntimeException;
+
 use function Cake\Collection\collection;
 
 /**

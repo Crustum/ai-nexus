@@ -42,6 +42,9 @@ use TestApp\Ai\Agents\WeatherAgent;
 use TestApp\Ai\Tools\BrokenLedgerTool;
 use TestApp\Ai\Tools\SearchProductsTool;
 
+use function Cake\Database\Expression\equals;
+use function Cake\Database\Expression\notEquals;
+
 beforeEach(function (): void {
     Ai::manager()->resetFakeState();
     useTestAppAgents();
@@ -403,13 +406,13 @@ it('does not guess which identical unanswered model call matches a failed execut
         EventManager::instance()->off(ToolFailed::eventName(), $listener);
     }
 
-    $executions = turnInvocations()->find()->where(['tool_call_id IS' => null])->all()->toList();
+    $executions = turnInvocations()->find()->where(['tool_call_id' => equals(null)])->all()->toList();
 
     expect($executions)->toHaveCount(1)
         ->and($executions[0]->get('status'))->toBe('error')
         ->and($executions[0]->get('tool_call_id'))->toBeNull();
 
-    $calls = turnInvocations()->find()->where(['tool_call_id IS NOT' => null])->all()->toList();
+    $calls = turnInvocations()->find()->where(['tool_call_id' => notEquals(null)])->all()->toList();
 
     expect(array_map(static fn($row): mixed => $row->get('tool_call_id'), $calls))->toBe(['one', 'two'])
         ->and(turnInvocations()->find()->where(['status' => 'success'])->count())->toBe(0);
@@ -425,7 +428,7 @@ it('keeps repeated failed executions distinct when the SDK returns their results
 
     recordTurn(instances: [SupportAgent::class => $agent]);
 
-    $executions = turnInvocations()->find()->where(['tool_invocation_id IS NOT' => null])->orderBy(['id' => 'ASC'])->all()->toList();
+    $executions = turnInvocations()->find()->where(['tool_invocation_id' => notEquals(null)])->orderBy(['id' => 'ASC'])->all()->toList();
 
     expect(array_map(static fn($row): mixed => $row->get('tool_call_id'), $executions))->toBe(sdkRecoversToolFailures() ? ['one', 'two'] : [null])
         ->and(array_values(array_unique(array_map(static fn($row): mixed => $row->get('error'), $executions))))->toBe(['Ledger service unavailable']);

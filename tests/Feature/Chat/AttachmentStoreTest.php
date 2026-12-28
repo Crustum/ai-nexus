@@ -2,10 +2,10 @@
 declare(strict_types=1);
 
 use Cake\Core\Configure;
+use Cake\Http\UploadedFile;
 use Crustum\Ai\Filesystem\FilesystemRegistry;
 use Crustum\Ai\Filesystem\LocalFlysystem;
 use Crustum\AiNexus\Chat\AttachmentStore;
-use Laminas\Diactoros\UploadedFile;
 
 beforeEach(function (): void {
     $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'ai-nexus-attachments-' . uniqid();

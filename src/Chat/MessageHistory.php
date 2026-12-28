@@ -14,6 +14,8 @@ use Crustum\AiNexus\Model\Entity\AiNexusMessage;
 use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
 use RuntimeException;
 
+use function Cake\Database\Expression\{in, lessThan};
+
 /**
  * Rebuilds SDK message threads from AiNexus rows.
  */
@@ -46,7 +48,7 @@ class MessageHistory
     public function for(string $conversationId, int $limit = self::LIMIT): array
     {
         $rows = $this->messages->find()
-            ->where(['conversation_id' => $conversationId, 'role IN' => ['user', 'assistant']])
+            ->where(['conversation_id' => $conversationId, 'role' => in(['user', 'assistant'])])
             ->orderBy(['id' => 'DESC'])
             ->limit($limit)
             ->all()
@@ -78,7 +80,7 @@ class MessageHistory
         $pausedId = (string)$paused->get('id');
 
         $user = $this->messages->find()
-            ->where(['conversation_id' => $conversationId, 'role' => 'user', 'id <' => $pausedId])
+            ->where(['conversation_id' => $conversationId, 'role' => 'user', 'id' => lessThan($pausedId)])
             ->orderBy(['id' => 'DESC'])
             ->first();
 
@@ -87,7 +89,7 @@ class MessageHistory
         }
 
         $query = $this->messages->find()
-            ->where(['conversation_id' => $conversationId, 'role IN' => ['user', 'assistant'], 'id <' => $pausedId]);
+            ->where(['conversation_id' => $conversationId, 'role' => in(['user', 'assistant']), 'id' => lessThan($pausedId)]);
 
         if (!$conversational) {
             $query->where(['id' => (string)$user->get('id')]);

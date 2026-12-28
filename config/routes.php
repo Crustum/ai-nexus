@@ -25,7 +25,6 @@ $dashboardMiddleware = is_array($dashboardMiddleware) ? array_values($dashboardM
 
 $routes->plugin(
     'Crustum/AiNexus',
-    ['path' => '/' . $uiPath],
     function (RouteBuilder $builder) use ($dashboardMiddleware): void {
         foreach ($dashboardMiddleware as $index => $middleware) {
             $builder->registerMiddleware('aiNexusHost' . $index, $middleware);
@@ -55,4 +54,5 @@ $routes->plugin(
         $builder->get('/', ['controller' => 'Home', 'action' => 'index']);
         $builder->get('/*', ['controller' => 'Home', 'action' => 'index']);
     },
+    ['path' => '/' . $uiPath],
 );

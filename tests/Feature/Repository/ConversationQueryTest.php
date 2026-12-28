@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Cake\Core\Configure;
 use Crustum\AiNexus\Discovery\AgentDiscovery;
 use Crustum\AiNexus\Discovery\AgentMetadata;
@@ -10,8 +12,6 @@ use Crustum\AiNexus\Model\Table\AiNexusConversationsTable;
 use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
 use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use Crustum\AiNexus\Repository\ConversationQuery;
-use League\Container\Container;
-use League\Container\ReflectionContainer;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
 

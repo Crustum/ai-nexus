@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 use Aws\BedrockRuntime\BedrockRuntimeClient;
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Crustum\Ai\Ai;
 use Crustum\Ai\Contracts\Agent;
 use Crustum\Ai\Contracts\HasProviderOptions;
@@ -17,8 +19,6 @@ use Crustum\AiNexus\Discovery\GenerationOptions;
 use Crustum\AiNexus\Discovery\InstantiationDiagnostic;
 use Crustum\AiNexus\Discovery\ToolClassifier;
 use Crustum\AiNexus\Discovery\ToolDetail;
-use League\Container\Container;
-use League\Container\ReflectionContainer;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
 

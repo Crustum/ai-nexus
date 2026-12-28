@@ -21,6 +21,8 @@ use Generator;
  * Stimulus worker the turn instead yields framed chunks through a generator
  * producer, which the worker bridges stream incrementally instead of
  * delivering one buffered body.
+ *
+ * @extends \Cake\Http\Response\AbstractStreamResponse<mixed>
  */
 class ChatStreamResponse extends AbstractStreamResponse
 {
@@ -69,9 +71,9 @@ class ChatStreamResponse extends AbstractStreamResponse
     {
         parent::applyStreamingHeaders();
 
-        $this->_setHeader('Cache-Control', 'no-cache, no-transform');
-        $this->_setHeader('Connection', 'keep-alive');
-        $this->_setHeader('x-vercel-ai-ui-message-stream', 'v1');
+        $this->setHeader('Cache-Control', 'no-cache, no-transform');
+        $this->setHeader('Connection', 'keep-alive');
+        $this->setHeader('x-vercel-ai-ui-message-stream', 'v1');
     }
 
     /**

@@ -58,7 +58,7 @@ class AgentMetadata
     {
         try {
             $agent = $this->container->get($class);
-        } catch (NotFoundExceptionInterface | ContainerExceptionInterface | TypeError $e) {
+        } catch (NotFoundExceptionInterface|ContainerExceptionInterface|TypeError $e) {
             return DiscoveredAgent::unavailable(
                 $class,
                 $e->getMessage(),

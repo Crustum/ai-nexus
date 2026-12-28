@@ -8,6 +8,7 @@ use Crustum\AiNexus\Test\Fixtures\FakeExtractorAgent;
 use Crustum\AiNexus\Test\Fixtures\FakeProviderTool;
 use Crustum\AiNexus\Test\Fixtures\FakeSubAgent;
 use Crustum\AiNexus\Test\Fixtures\FakeToolBox;
+
 use function Cake\Collection\collection;
 
 it('returns no tools for an object without tools', function (): void {

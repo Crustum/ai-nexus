@@ -11,7 +11,9 @@ use Crustum\Ai\Utility\Uuid;
 use Crustum\AiNexus\Model\Entity\AiNexusMessage;
 use Crustum\AiNexus\Model\Table\AiNexusConversationsTable;
 use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
+
 use function Cake\Collection\collection;
+use function Cake\Database\Expression\in;
 
 /**
  * Owns tool approval checkpoints: storing the pending set, claiming a
@@ -130,7 +132,7 @@ class ToolApprovals
         }
 
         $pending = $this->messages->find()
-            ->where(['conversation_id' => $conversationId, 'approval_state IN' => ['pending', 'running']])
+            ->where(['conversation_id' => $conversationId, 'approval_state' => in(['pending', 'running'])])
             ->count();
 
         if ($pending > 0) {

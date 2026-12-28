@@ -2,11 +2,11 @@
 declare(strict_types=1);
 
 use Cake\Core\Configure;
+use Cake\Http\UploadedFile;
 use Crustum\Ai\Ai;
 use Crustum\Ai\Filesystem\FilesystemRegistry;
 use Crustum\Ai\Filesystem\LocalFlysystem;
 use Crustum\AiNexus\Model\Entity\AiNexusMessage;
-use Laminas\Diactoros\UploadedFile;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
 

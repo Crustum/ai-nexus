@@ -11,6 +11,8 @@ use Crustum\AiNexus\Model\Table\AiNexusMessagesTable;
 use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use DateTimeInterface;
 
+use function Cake\Database\Expression\{in, lessThan};
+
 /**
  * Owns cascade deletion for dashboard conversations.
  *
@@ -47,7 +49,7 @@ class ConversationRepository
 
         $rows = $this->conversations->find()
             ->select(['id'])
-            ->where(['updated_at <' => $before])
+            ->where(['updated_at' => lessThan($before)])
             ->all();
 
         foreach ($rows as $row) {
@@ -88,7 +90,7 @@ class ConversationRepository
 
         return $this->conversations->getConnection()->transactional(function () use ($ids): int {
             $running = $this->messages->find()
-                ->where(['conversation_id IN' => $ids, 'approval_state' => 'running'])
+                ->where(['conversation_id' => in($ids), 'approval_state' => 'running'])
                 ->count();
 
             if ($running > 0) {
@@ -97,10 +99,10 @@ class ConversationRepository
 
             $this->deleteAttachmentFiles($ids);
 
-            $this->toolInvocations->deleteAll(['conversation_id IN' => $ids]);
-            $this->messages->deleteAll(['conversation_id IN' => $ids]);
+            $this->toolInvocations->deleteAll(['conversation_id' => in($ids)]);
+            $this->messages->deleteAll(['conversation_id' => in($ids)]);
 
-            return $this->conversations->deleteAll(['id IN' => $ids]);
+            return $this->conversations->deleteAll(['id' => in($ids)]);
         });
     }
 
@@ -121,7 +123,7 @@ class ConversationRepository
 
         $rows = $this->messages->find()
             ->select(['attachments'])
-            ->where(['conversation_id IN' => $ids, 'role' => 'user'])
+            ->where(['conversation_id' => in($ids), 'role' => 'user'])
             ->all();
 
         foreach ($rows as $row) {

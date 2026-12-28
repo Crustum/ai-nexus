@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Crustum\AiNexus\Discovery;
 
 use Cake\Utility\Inflector;
+
 use function Cake\Collection\collection;
 
 /**

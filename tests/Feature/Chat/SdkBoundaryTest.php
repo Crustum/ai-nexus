@@ -20,6 +20,7 @@ use Psr\Log\AbstractLogger;
 use TestApp\Ai\Agents\FlakyToolAgent;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
+
 use function Cake\Collection\collection;
 
 beforeEach(function (): void {

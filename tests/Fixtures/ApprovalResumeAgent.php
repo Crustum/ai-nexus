@@ -14,6 +14,7 @@ use Crustum\Ai\Responses\Data\ToolResult;
 use Crustum\Ai\Streaming\Event\TextDelta;
 use Crustum\Ai\Streaming\Event\ToolResult as ToolResultEvent;
 use Crustum\AiNexus\Chat\AiNexusConversationalAgent;
+
 use function Cake\Collection\collection;
 
 /**

@@ -10,6 +10,7 @@ use Crustum\AiNexus\Model\Entity\AiNexusMessage;
 use Crustum\AiNexus\Model\Entity\AiNexusToolInvocation;
 use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use DateTimeInterface;
+
 use function Cake\Collection\collection;
 
 /**

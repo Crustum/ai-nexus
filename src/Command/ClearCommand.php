@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace Crustum\AiNexus\Command;
 
-use Cake\Console\Arguments;
-use Cake\Console\ConsoleIo;
 use Cake\Core\Configure;
 use Cake\Database\Connection;
 use Cake\Database\Driver\Sqlite;
@@ -66,29 +64,26 @@ class ClearCommand extends AiNexusCommand
      * @inheritDoc
      */
     #[Override]
-    public function execute(Arguments $args, ConsoleIo $io): ?int
+    public function execute(): ?int
     {
+        $io = $this->io;
         $connection = $this->storageConnection();
         $schema = $connection->getSchemaCollection();
         $existing = array_values(array_intersect(
             self::TABLES,
             $schema->listTables(),
         ));
-
         if ($existing === []) {
             $io->out('Cleared 0 AiNexus conversation(s).');
 
             return static::CODE_SUCCESS;
         }
-
         if ($this->hasRunningApprovals($connection, $schema)) {
             $io->error('An approval continuation is running. Reload the conversation before deleting it.');
 
             return static::CODE_ERROR;
         }
-
         $count = $this->countConversations($connection, $existing);
-
         $connection->transactional(function () use ($connection, $schema, $existing): void {
             $this->deleteAttachmentFiles($connection, $schema);
 
@@ -96,7 +91,6 @@ class ClearCommand extends AiNexusCommand
                 $this->truncate($connection, $table);
             }
         });
-
         $io->out("Cleared {$count} AiNexus conversation(s).");
 
         return static::CODE_SUCCESS;

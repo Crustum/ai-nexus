@@ -5,6 +5,7 @@ on:
     branches:
       - 'main'
       - '1.x'
+      - '2.x'
   pull_request:
     branches:
       - '*'
@@ -17,15 +18,15 @@ jobs:
   tests:
     uses: Crustum/.github/.github/workflows/testsuite-with-db.yml@v1
     with:
-      php-versions: '["8.4", "8.5", "8.6"]'
+      php-versions: '["8.5", "8.6"]'
       db-types: '["sqlite"]'
       test-cmd: 'vendor/bin/pest --compact --testsuite=Unit,Feature,Integration'
-      coverage-php: '8.4'
+      coverage-php: '8.5'
       coverage-db: 'sqlite'
     secrets: inherit
 
   cs:
     uses: Crustum/.github/.github/workflows/cs-stan.yml@v1
     with:
-      php: '8.4'
+      php: '8.5'
     secrets: inherit

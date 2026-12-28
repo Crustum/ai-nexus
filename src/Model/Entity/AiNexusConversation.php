@@ -21,7 +21,7 @@ class AiNexusConversation extends Entity
      *
      * @var array<string, bool>
      */
-    protected array $_accessible = [
+    protected array $patchable = [
         'id' => false,
         'agent_class' => true,
         'title' => true,

@@ -10,6 +10,7 @@ declare(strict_types=1);
 */
 
 use Cake\Core\Configure;
+use Cake\Http\UploadedFile;
 use Crustum\Ai\Gateway\StepResponse;
 use Crustum\Ai\Responses\Data\FinishReason;
 use Crustum\Ai\Responses\Data\Meta;
@@ -23,7 +24,6 @@ use Crustum\AiNexus\Test\Fixtures\InterruptedAnswerAgent;
 use Crustum\AiNexus\Test\Fixtures\StepSequenceAgent;
 use Crustum\AiNexus\Test\Fixtures\StringableResultTool;
 use Crustum\AiNexus\Test\Fixtures\StructuredFailoverAgent;
-use Laminas\Diactoros\UploadedFile;
 use TestApp\Ai\Agents\ExtractorAgent;
 use TestApp\Ai\Agents\FlakyToolAgent;
 use TestApp\Ai\Agents\SlowToolAgent;
@@ -257,7 +257,7 @@ it('keeps answering a stateless agent across turns', function (): void {
 /**
  * Build a small uploaded image named sky.png for attachment seeding.
  *
- * @return \Laminas\Diactoros\UploadedFile
+ * @return \Cake\Http\UploadedFile
  */
 function skyUpload(): UploadedFile
 {

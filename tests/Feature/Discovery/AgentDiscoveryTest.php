@@ -1,14 +1,14 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Cake\Core\Configure;
 use Crustum\AiNexus\Discovery\AgentDiscovery;
 use Crustum\AiNexus\Discovery\AgentMetadata;
 use Crustum\AiNexus\Discovery\DiscoveredAgent;
 use Crustum\AiNexus\Discovery\InstantiationDiagnostic;
 use Crustum\AiNexus\Discovery\ToolClassifier;
-use League\Container\Container;
-use League\Container\ReflectionContainer;
 use TestApp\Ai\Agents\BaseAgent;
 use TestApp\Ai\Agents\BrokenAgent;
 use TestApp\Ai\Agents\HiddenAgent;

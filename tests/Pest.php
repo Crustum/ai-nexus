@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Cake\Core\Configure;
 use Cake\Database\Connection;
 use Cake\Database\Driver\Sqlite;
@@ -29,8 +31,6 @@ use Crustum\AiNexus\Model\Table\AiNexusToolInvocationsTable;
 use Crustum\AiNexus\Test\Browser\BrowserTestCase;
 use Crustum\AiNexus\Test\Fixtures\RecordingEmitter;
 use Crustum\AiNexus\Test\TestCase\AiNexusTestCase;
-use League\Container\Container;
-use League\Container\ReflectionContainer;
 use Migrations\Db\Adapter\SqliteAdapter;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Middleware\DenyMiddleware;
@@ -180,7 +180,7 @@ function shareInstance(string $class, object $instance): void
         throw new RuntimeException('Test container does not support shared definitions.');
     }
 
-    $container->add($class, static fn(): object => $instance, true);
+    $container->add($class, static fn(): object => $instance);
 }
 
 /**
@@ -197,7 +197,7 @@ function restoreShared(string $class): void
         throw new RuntimeException('Test container does not support shared definitions.');
     }
 
-    $container->add($class, static fn(): object => new $class(), true);
+    $container->add($class, static fn(): object => new $class());
 }
 
 /**

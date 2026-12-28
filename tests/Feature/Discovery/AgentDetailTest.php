@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+use Cake\Container\Container;
+use Cake\Container\ReflectionContainer;
 use Cake\Core\Configure;
 use Crustum\AiNexus\Discovery\AgentDetail;
 use Crustum\AiNexus\Discovery\AgentDiscovery;
@@ -10,8 +12,6 @@ use Crustum\AiNexus\Discovery\InstantiationDiagnostic;
 use Crustum\AiNexus\Discovery\ModelOptions;
 use Crustum\AiNexus\Discovery\ToolClassifier;
 use Crustum\AiNexus\Discovery\ToolDetail;
-use League\Container\Container;
-use League\Container\ReflectionContainer;
 use TestApp\Ai\Agents\BrokenAgent;
 use TestApp\Ai\Agents\ConfiguredAgent;
 use TestApp\Ai\Agents\ExtractorAgent;
@@ -20,6 +20,7 @@ use TestApp\Ai\Agents\ResearchAgent;
 use TestApp\Ai\Agents\SupportAgent;
 use TestApp\Ai\Agents\WeatherAgent;
 use TestApp\Ai\Middleware\PiiRedactor;
+
 use function Cake\Collection\collection;
 
 function detailFor(string $class): array

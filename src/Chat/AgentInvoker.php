@@ -276,8 +276,8 @@ class AgentInvoker
                 if ($resuming instanceof AiNexusMessage && !$assistant instanceof AiNexusMessage) {
                     $this->messages->saveOrFail($resuming
                         ->set('status', 'failed')
-                        ->set('approval_state')
-                        ->set('approval'));
+                        ->set('approval_state', null)
+                        ->set('approval', null));
                 }
 
                 if (!$paused) {
