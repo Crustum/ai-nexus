@@ -79,12 +79,6 @@
     "suggest": {
         "crustum/plugin-manifest": "CakePHP plugin installer"
     },
-    "repositories": [
-        {
-            "type": "vcs",
-            "url": "git@github.com:skie/cakephp-queue.git"
-        }
-    ],
     "config": {
         "allow-plugins": {
             "dealerdirect/phpcodesniffer-composer-installer": true,

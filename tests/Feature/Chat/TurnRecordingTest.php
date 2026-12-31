@@ -389,7 +389,7 @@ it('replays unfinished answer text after a completed tool step', function (strin
 })->with(['The hoodie stock is', 'Searching.']);
 
 it('does not guess which identical unanswered model call matches a failed execution', function (): void {
-    $listener = static function (ToolFailed $event): void {
+    $listener = static function (ToolFailed $event): never {
         throw $event->exception;
     };
     EventManager::instance()->on(ToolFailed::eventName(), $listener);
